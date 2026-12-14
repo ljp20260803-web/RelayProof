@@ -65,8 +65,11 @@ PROMPTS = {
 
 def child_env():
     # Do not pass provider credentials to generated code or a CLI child.
-    return {key: value for key, value in os.environ.items()
-            if not key.upper().endswith("_API_KEY")}
+    env = {key: value for key, value in os.environ.items()
+            if not key.upper().endswith("_API_KEY") and not key.upper().startswith("_PYI_")}
+    if "LD_LIBRARY_PATH_ORIG" in env or "_PYI_APPLICATION_HOME_DIR" in os.environ:
+        env["LD_LIBRARY_PATH"] = env.get("LD_LIBRARY_PATH_ORIG", "")
+    return env
 
 
 def codex(root, role, model, packet):
@@ -103,8 +106,13 @@ def exclusive_run(root):
         lock.unlink(missing_ok=True)
 
 
-def run(root: Path, task: str, models: dict, verify: list[str], report: Report, ask=codex):
+def run(root: Path, task: str, models: dict, verify: list[str], report: Report, ask=codex, selected=None):
     try:
+        if selected is not None:
+            from .folder import Folder
+            scope = Folder(root, selected)
+            with scope.lock():
+                return _stages(root, task, models, verify, report, ask, scope.snapshot)
         with exclusive_run(root):
             return _stages(root, task, models, verify, report, ask)
     except Halt as exc:
@@ -118,11 +126,11 @@ def run(root: Path, task: str, models: dict, verify: list[str], report: Report, 
     return 1
 
 
-def _stages(root, task, models, verify, report, ask):
+def _stages(root, task, models, verify, report, ask, inspect=snapshot):
     packet = {"task": task, "handoffs": {}}
-    if Path(os.fsdecode(git(root, "rev-parse", "--show-toplevel")).strip()).resolve() != root:
+    if inspect is snapshot and Path(os.fsdecode(git(root, "rev-parse", "--show-toplevel")).strip()).resolve() != root:
         raise Halt("Run from the root of your Git checkout.")
-    initial = snapshot(root)
+    initial = inspect(root)
     if initial.files:
         raise Halt("Start with a clean checkout, including untracked files.")
     for role in PROMPTS:
@@ -136,28 +144,35 @@ def _stages(root, task, models, verify, report, ask):
         if answer.splitlines()[0].strip() == "BLOCKED":
             raise Halt(f"{role} reported a blocker.")
         packet["handoffs"][role] = answer
-        current = snapshot(root)
+        current = inspect(root)
         if current.head != initial.head:
             raise Halt("HEAD moved during the run.")
         if role in ("Plan", "Refine") and current != initial:
             raise Halt("The checkout changed during a read-only stage.")
         if role == "Execute":
             if not current.files:
-                raise Halt("No Git-visible edits. Review skipped.")
+                raise Halt("No visible edits. Review skipped.")
             changed = current
             report.note("Changed: " + ", ".join(changed.files))
             report.note("SHA-256 " + changed.digest)
             report.start("Verify", "Local")
-            result = subprocess.run(
-                verify, cwd=root, env=child_env(), stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, timeout=600,
-            )
-            report.note(f"Verification exit {result.returncode}")
-            if result.returncode:
+            if callable(verify):
+                check = getattr(verify, "label", "Built-in example check")
+                report.note(check)
+                code = verify()
+            else:
+                check = "Local command"
+                report.note(check + " · " + Path(verify[0]).name)
+                code = subprocess.run(
+                    verify, cwd=root, env=child_env(), stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, timeout=600,
+                ).returncode
+            report.note(f"Verification exit {code}")
+            if code:
                 raise Halt("Verification failed. Review skipped.")
-            if snapshot(root) != changed:
+            if inspect(root) != changed:
                 raise Halt("Verification changed the checkout. Review skipped.")
-            packet["evidence"] = {"files": changed.files, "digest": changed.digest, "exit": 0}
+            packet["evidence"] = {"check": check, "files": changed.files, "digest": changed.digest, "exit": 0}
         if role == "Review":
             if current != changed:
                 raise Halt("The reviewed files differ from the tested files.")

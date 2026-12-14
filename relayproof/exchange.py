@@ -9,6 +9,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from .folder import LIMIT, read_files
 from .workflow import Halt, PROMPTS, child_env, git, snapshot
 
 ENDPOINTS = {
@@ -18,7 +19,6 @@ ENDPOINTS = {
     "openai": ("https://api.openai.com/v1/", "OPENAI_API_KEY"),
     "sta1n": ("https://sta1n.ai/v1/", "STA1N_API_KEY"),
 }
-LIMIT = 48000
 
 
 def route(model):
@@ -31,43 +31,56 @@ def route(model):
 
 
 def sources(root, files):
-    data = {}
     tracked = set(git(root, "ls-files", "-z").split(b"\0"))
-    total = 0
-    for name in files:
-        path = root / name
-        if (not name or os.fsencode(name) not in tracked or path.resolve() != path
-                or not path.is_file() or path.is_symlink() or path.stat().st_nlink != 1
-                or any(part.lower().startswith(".env") for part in Path(name).parts)):
-            raise Halt("Select ordinary tracked files by exact Git path. No links or .env files.")
-        total += path.stat().st_size
-        if total > LIMIT:
-            raise Halt(f"Selected files exceed {LIMIT} bytes.")
-        try:
-            data[name] = path.read_bytes().decode("utf-8")
-        except UnicodeDecodeError:
-            raise Halt("Selected files must be UTF-8 text.") from None
-        if "\x00" in data[name]:
-            raise Halt("Binary input refused.")
-    return data
+    if any(os.fsencode(name) not in tracked for name in files):
+        raise Halt("Choose tracked files with their exact Git paths.")
+    return read_files(root, files)
 
 
-def apply_edit(root, files, response):
+def apply_edit(root, files, response, folder=False):
     match = re.fullmatch(r"[~\x60]{3}(?:json)?\s*(.+?)\s*[~\x60]{3}", response.strip(), re.S)
     try:
-        edit = json.loads(match[1] if match else response)
-        name, old, new = (edit[k] for k in ("file", "old", "new"))
-        if (not all(isinstance(x, str) for x in (name, old, new)) or name not in files
-                or not old or old == new or "\x00" in new or files[name].count(old) != 1):
+        plan = json.loads(match[1] if match else response)
+        edits = plan.get("edits", [plan])
+        if not isinstance(edits, list) or not 1 <= len(edits) <= 16:
             raise ValueError
-        content = files[name].replace(old, new, 1).encode("utf-8")
-        if len(content) > LIMIT:
+        updated = dict(files)
+        for edit in edits:
+            name, old, new = (edit[k] for k in ("file", "old", "new"))
+            if (not all(isinstance(x, str) for x in (name, old, new)) or name not in updated
+                    or not old or old == new or "\x00" in new or updated[name].count(old) != 1):
+                raise ValueError
+            updated[name] = updated[name].replace(old, new, 1)
+        if updated == files or sum(len(s.encode("utf-8")) for s in updated.values()) > LIMIT:
             raise ValueError
-    except (ValueError, TypeError, KeyError):
-        raise Halt("Invalid edit. Expected one unique literal replacement in a selected file.") from None
-    if sources(root, files) != files or snapshot(root).files:
+    except (ValueError, TypeError, KeyError, AttributeError):
+        raise Halt("Invalid edit. Use unique literal replacements in selected files.") from None
+    if read_files(root, files) != files or (not folder and snapshot(root).files):
         raise Halt("Checkout changed before applying the edit.")
-    (root / name).write_bytes(content)
+    written = []
+    try:
+        for name, text in updated.items():
+            if text != files[name]:
+                if read_files(root, [name])[name] != files[name]:
+                    raise Halt("Concurrent edit detected.")
+                replace_file(root / name, text)
+                written.append(name)
+    except (OSError, Halt):
+        for name in reversed(written):
+            if read_files(root, [name])[name] == updated[name]:
+                replace_file(root / name, files[name])
+        raise
+
+
+def replace_file(path, text):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        staged = Path(tmp.name)
+    try:
+        staged.write_bytes(text.encode("utf-8"))
+        staged.chmod(path.stat().st_mode)
+        os.replace(staged, path)
+    finally:
+        staged.unlink(missing_ok=True)
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -118,13 +131,26 @@ def chat(provider, name, prompt):
     url, key = ENDPOINTS[provider]
     payload = json.dumps({"model": name, "messages": [{"role": "user", "content": prompt}],
                           "stream": provider == "sta1n", "max_tokens": 2048}).encode()
-    request = urllib.request.Request(url + "chat/completions", data=payload, headers={
+    endpoint = "chat/completions"
+    if provider == "openai":
+        endpoint = "responses"
+        payload = json.dumps({"model": name, "input": prompt, "store": False,
+                              "max_output_tokens": 2048}).encode()
+    request = urllib.request.Request(url + endpoint, data=payload, headers={
         "Authorization": "Bearer " + os.environ[key], "Content-Type": "application/json"})
     try:
         with urllib.request.build_opener(NoRedirect).open(request, timeout=180) as res:
             if provider == "sta1n":
                 return read_stream(res)
             body = json.loads(res.read(2_000_000))
+        if provider == "openai":
+            if body.get("status") != "completed":
+                raise Halt("OpenAI response incomplete. No retry.")
+            parts = [part["text"] for item in body["output"] if item.get("type") == "message"
+                     for part in item["content"] if part.get("type") == "output_text"]
+            if not parts:
+                raise Halt("OpenAI returned no public answer. No retry.")
+            return "\n".join(parts).strip(), body.get("model"), body.get("usage")
         choice = body["choices"][0]
         answer = choice["message"]["content"]
         if choice.get("finish_reason") != "stop" or not isinstance(answer, str):
@@ -166,14 +192,15 @@ def isolated_codex(name, prompt):
 
 
 class Exchange:
-    def __init__(self, names, report, budget=None, cancel=None):
+    def __init__(self, names, report, budget=None, cancel=None, folder=False, memory=""):
+        self.folder, self.memory = folder, memory
         self.budget, self.cancel = budget, cancel
         self.names = names
         self.report = report
 
     def __call__(self, root, role, model, packet):
         provider, name = route(model)
-        files = sources(root, self.names)
+        files = (read_files if self.folder else sources)(root, self.names)
         if role == "Plan":
             self.original = files
         elif role != "Review" and files != self.original:
@@ -183,11 +210,13 @@ class Exchange:
             instruction = ('Implement one edit. Respond ONLY with a JSON object with string fields '
                            '"file", "old", "new". Use the exact file path, one nonempty unique '
                            'literal substring from that file and its replacement. No Markdown. '
-                           'The host applies your edit and runs the check.')
+                           'For multiple files use {"edits":[...]} with up to 16 such replacements. The host runs the check.')
         if role == "Review":
             instruction = ("Compare original and current files against the task and verification result. "
                            "First line exactly PASS or REJECT, then cite specific evidence.")
         context = dict(packet, files=files)
+        if self.memory:
+            context["previous_run"] = self.memory
         if role == "Review":
             if not set(packet["evidence"]["files"]).issubset(files):
                 raise Halt("Unexpected changes outside selected files.")
@@ -214,5 +243,5 @@ class Exchange:
         if role == "Execute" and answer and answer.splitlines()[0].strip() != "BLOCKED":
             if not self.report.has_reply():
                 self.report.note(answer)
-            apply_edit(root, files, answer)
+            apply_edit(root, files, answer, self.folder)
         return answer

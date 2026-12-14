@@ -60,6 +60,7 @@ def main(argv=None):
         mode.add_argument("--open", action="store_true", help="Open the local dashboard")
         mode.add_argument("--zh", action="store_true", help="Chinese dashboard labels")
     live.add_argument("task")
+    live.add_argument("--folder", action="store_true", help="Only compare explicitly selected files, without Git")
     live.add_argument("--file", action="append", help="Select a tracked UTF-8 file for one literal edit. Repeat for context.")
     live.add_argument("--team", action="store_true", help="Require at least two distinct requested model IDs")
     live.add_argument("--model", required=True, help="Base model, e.g. codex:ID or gemini:ID with --file")
@@ -79,7 +80,9 @@ def main(argv=None):
             parser.error("Install Python with Tk support to use the desktop workspace.")
         return launch()
     budget = None
-    if not shutil.which("git"):
+    if args.mode == "run" and args.folder and not args.file:
+        parser.error("--folder requires --file")
+    if args.mode == "run" and not args.folder and not shutil.which("git"):
         parser.error("Git is required.")
     is_demo = args.mode == "demo"
     root = Path.cwd().resolve()
@@ -114,16 +117,22 @@ def main(argv=None):
         parser.error("Choose a temporary directory outside the project.")
     path = directory / "report.html"
     print(f"Report: {path}", flush=True)
-    task = "Fix addition in maths.py" if is_demo else args.task
+    portable = is_demo and (getattr(sys, "frozen", False) or not shutil.which("git"))
+    task = ("Correct red in colors.json" if portable else "Fix addition in maths.py") if is_demo else args.task
     report = Report(path, task, is_demo, zh=args.zh)
     if not is_demo:
         report.configure(models, bool(args.file))
     report.save()
     if args.open:
         webbrowser.open(path.as_uri())
+    if portable:
+        from .folder import example
+        return example(report, args.fail)
     if is_demo:
         return demo(report, args.fail)
     if args.file:
-        return run(root, task, models, args.verify, report, Exchange(args.file, report, budget))
+        return run(root, task, models, args.verify, report,
+                   Exchange(args.file, report, budget, folder=args.folder),
+                   selected=args.file if args.folder else None)
     models = {role: route(model)[1] for role, model in models.items()}
     return run(root, task, models, args.verify, report)
