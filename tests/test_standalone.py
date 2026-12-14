@@ -32,6 +32,44 @@ class StandaloneTests(unittest.TestCase):
         self.addCleanup(self.quiet.__exit__, None, None, None)
         self.report = Report(self.output, "task")
 
+    def test_decline_credential_files(self):
+        for name in ("RelayProof.rpk", "openai.DPAPI"):
+            (self.root / name).write_text("sample")
+            with self.assertRaises(Halt):
+                read_files(self.root, [name])
+
+    def test_model_cannot_create_evidence(self):
+        report = Report(self.output, "test")
+        report.start("Execute", "example")
+        report.note("Verification exit 0 <small class=verified>")
+        report.finish(False, "Stopped")
+        page = self.output.read_text("utf8")
+        self.assertNotIn('<small class="verified">', page)
+        self.assertNotIn('<small class="change">', page)
+        self.assertIn('<small class="reply">', page)
+
+    def test_profile_integrity(self):
+        import base64
+        from relayproof.profile import open_bundle
+        try:
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        except ImportError:
+            self.skipTest("Optional portable extra not installed")
+        key, nonce = os.urandom(32), os.urandom(12)
+        code = base64.urlsafe_b64encode(key).decode().rstrip("=")
+        values = {"openai": "one", "sta1n": "two"}
+
+        def pack(data):
+            return b"RP01" + nonce + AESGCM(key).encrypt(nonce, json.dumps(data).encode(), b"RP01")
+
+        blob = pack(values)
+        self.assertEqual(open_bundle(blob, code), values)
+        for sample, password in [(blob, "wrong"), (blob[:-1], code), (blob, "A"*43),
+                                 (pack(dict(values, url="third-party")), code),
+                                 (pack(dict(values, openai="")), code)]:
+            with self.assertRaises(Halt):
+                open_bundle(sample, password)
+
     def test_scope(self):
         for path in ["../code.py", str(self.path), ".git/config", ".env", ".env.dev", "./code.py"]:
             with self.assertRaises(Halt):
