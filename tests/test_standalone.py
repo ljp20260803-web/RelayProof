@@ -74,6 +74,86 @@ class StandaloneTests(unittest.TestCase):
             with self.assertRaises(Halt):
                 open_bundle(sample, password)
 
+    def test_index_search_without_opening_chat_files(self):
+        import sqlite3
+        from relayproof.profile import task_index
+
+        db = sqlite3.connect(self.base / "state_5.sqlite")
+        db.execute("create table threads(id, title, name, cwd, updated_at, archived)")
+        db.execute("insert into threads values('id','Initial','Renamed','project',100,1)")
+        db.commit()
+        db.close()
+        (self.base / "session_index.jsonl").write_text(
+            '{"id":"id","thread_name":"Sidebar"}\nnot json\n', encoding="utf8")
+        with patch.dict(os.environ, {k: str(self.base) for k in ("CODEX_HOME", "LOCALAPPDATA", "XDG_STATE_HOME")}):
+            found = task_index()
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0][2:4], ("Renamed", "project"))
+        self.assertIn("Sidebar", found[0][4])
+        self.assertIn("Initial", found[0][4])
+
+    def team_run(self, answers):
+        from relayproof.budget import Budget
+
+        slots = ("Plan", "Plan_2", "Refine", "Refine_2", "Execute", "Execute_2", "Review", "Review_2")
+        team = {slot: "openai:" + slot.lower() for slot in slots}
+        with self.assertRaises(Halt):
+            Budget.create("7", ["1"]*8, slots=slots)
+        plan = Budget.create("8", ["1"]*8, slots=slots)
+        report = Report(self.output, "test")
+        self.packets = []
+        self.writes = []
+
+        def respond(site, model, prompt):
+            self.packets.append(json.loads(prompt.splitlines()[-1]))
+            self.writes.append(self.path.read_bytes())
+            return answers[len(self.packets)-1], model, {"input_tokens": 3, "output_tokens": 2}
+
+        self.answers = ["plan" * 800, "another plan", "critique", "refined plan",
+                        '{"file":"code.py","old":"x = 0","new":"x = 1"}']
+        answers = self.answers + answers
+        self.checks = []
+
+        def verify():
+            self.checks.append(self.path.read_bytes())
+            return 0
+
+        with patch("relayproof.exchange.chat", side_effect=respond):
+            result = run(self.root, "test", team, verify, report,
+                         Exchange(self.names, report, plan, folder=True, compact=True), selected=self.names)
+        return result, report, plan
+
+    def test_multi_stage_order_and_limited_context(self):
+        edit = '{"file":"code.py","old":"x = 1","new":"x = 2"}'
+        result, report, plan = self.team_run([edit, "PASS\nevidence", "PASS\nsecond check"])
+        self.assertEqual(result, 0)
+        self.assertEqual(plan.calls, 8)
+        self.assertEqual(plan.tokens, 40)
+        self.assertEqual(len(report.steps), 9)
+        self.assertIn("8/8", self.output.read_text("utf8"))
+        self.assertEqual(self.checks, [b"x = 2\n"])
+        self.assertEqual(self.writes[:6], [b"x = 0\n"]*6)
+        self.assertIn("Plan", self.packets[1]["handoffs"])
+        self.assertTrue(all(sum(map(len, p["handoffs"].values())) <= 1200 for p in self.packets))
+        self.assertEqual(self.packets[5]["files"]["code.py"], "x = 1\n")
+        self.assertEqual(self.packets[-1]["handoffs"], {})
+        self.assertEqual(self.packets[-1]["evidence"]["exit"], 0)
+        self.assertEqual(report.steps["Plan"]["notes"][0], "plan"*800)
+
+    def test_second_edit_invalid_does_not_write_first(self):
+        result, report, plan = self.team_run(["invalid"])
+        self.assertEqual(result, 1)
+        self.assertEqual(plan.calls, 6)
+        self.assertEqual(self.path.read_bytes(), b"x = 0\n")
+        self.assertFalse(self.checks)
+
+    def test_independent_reviews_require_unanimity(self):
+        result, report, plan = self.team_run(["NO_CHANGE", "REJECT\nwrong", "PASS\nok"])
+        self.assertEqual(result, 1)
+        self.assertEqual(plan.calls, 8)
+        self.assertEqual(self.checks, [b"x = 1\n"])
+        self.assertIn("rejected", report.message)
+
     def test_scope(self):
         for path in ["../code.py", str(self.path), ".git/config", ".env", ".env.dev", "./code.py"]:
             with self.assertRaises(Halt):
