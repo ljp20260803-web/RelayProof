@@ -4,12 +4,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "relayproof"
-version = "0.2.0"
-description = "Four Codex roles with a reproducible Git change and test gate"
+version = "0.3.0"
+description = "Multi-model code collaboration with a desktop dashboard and Git verification"
 requires-python = ">=3.11"
 readme = "README.md"
 license = {file = "LICENSE"}
 dependencies = []
+
+[project.urls]
+Repository = "https://github.com/ljp20260803-web/RelayProof"
+Issues = "https://github.com/ljp20260803-web/RelayProof/issues"
 
 [project.scripts]
 relayproof = "relayproof.cli:main"

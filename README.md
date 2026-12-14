@@ -6,6 +6,28 @@ RelayProof runs a four-stage code change with Codex CLI. A reviewer gets the han
 
 [![Cross-platform checks](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml/badge.svg)](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml)
 
+## Desktop workspace · 0.3.0
+
+Install the wheel from [Releases](https://github.com/ljp20260803-web/RelayProof/releases/tag/v0.3.0) with `python -m pip install ./relayproof-0.3.0-py3-none-any.whl` or run `python -m pip install .` from a checkout. Launch **`relayproof gui`**. Python with Tk is required for the optional desktop app. The CLI works without Tk. The desktop labels are currently in Chinese.
+
+1. Choose a clean Git repository and one tracked UTF-8 file. Enter a task and a trusted verification command as a JSON array, for example `["python", "-B", "check.py"]`.
+2. Choose a provider and model for each role. Type part of an ID and open the dropdown to filter. Model catalog visibility does not guarantee access. Codex uses the local CLI catalog and STA1N reads its public pricing catalog. Other providers need an environment key to fetch models. Manual IDs are supported.
+3. Enter an estimated flat rate for each call, in **one consistent unit**, plus the run ceiling. Confirm the files and command. Watch the public replies and verification result in the same window. Stop blocks later requests after the current step finishes. It does not roll back edits.
+
+### A real cross-provider run
+
+[Download the HTML report](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.3.0/cross-provider.html) or open [the repository copy](examples/cross-provider.html) locally. STA1N served Gemini 4 Carbon High for Plan and Claude Sonnet 5.5 for Refine. Claude flagged mixed line endings. Codex CLI requested GPT-6.3 Astra for the replacement and GPT-6.2 Astra for review. The host applied the replacement and all seven clamp checks passed.
+
+The gateway returned a shortened Gemini identifier and reported zero Claude output tokens despite a nonempty reply. The captured figures are incomplete. No provider identity or final bill is independently attested.
+
+### Limits in selected-file mode
+
+Add `--budget 0.53 --rates 0.38 0.15 0 0 --token-limit 60000` **before** `--verify`. These are example estimates in Plan, Refine, Execute, Review order. Replace them with your own. Zero can represent a subscription with no incremental price in your accounting.
+
+- The four-call estimate must fit before the first request. No live balance or invoice is read. This cannot enforce a monetary limit for variable-rate billing.
+- The optional token threshold uses reported input plus output after each reply. A single request may exceed it. Missing or suspect usage stops guarded runs. Set it to zero to disable the token guard.
+- The sample report used a flat estimate only. Enabling the token guard would have stopped at the Claude reply.
+
 ## Follow a real run
 
 [Download the live run report](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.2.0/clamp-run.html) or open [examples/clamp-run.html](examples/clamp-run.html) locally. Four Codex CLI calls requested four model IDs. The example started with a failing clamp function. The executor submitted a literal edit, all seven checks passed and the reviewer compared both versions. The report includes each public reply, the previous roles supplied to it, the change fingerprint and CLI-reported token usage.

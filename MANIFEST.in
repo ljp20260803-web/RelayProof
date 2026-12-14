@@ -1,0 +1,3 @@
+include LICENSE README.md README.zh-CN.md demo.gif
+recursive-include examples *.html *.py
+recursive-include tests *.py

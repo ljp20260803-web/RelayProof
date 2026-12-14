@@ -6,6 +6,28 @@ RelayProof 把一次代码修改分成规划、润色、执行、检查四步。
 
 [![跨平台测试](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml/badge.svg)](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml)
 
+## 0.3.0 独立桌面窗口
+
+从[发布页](https://github.com/ljp20260803-web/RelayProof/releases/tag/v0.3.0)下载后执行 `python -m pip install ./relayproof-0.3.0-py3-none-any.whl`，或在仓库根目录执行 `python -m pip install .`。运行 **`relayproof gui`** 打开中文窗口。桌面功能需要带 Tk 的 Python，命令行不依赖 Tk。
+
+1. 选择干净的 Git 仓库和一个已跟踪的 UTF-8 文件。填写任务及可信的验证命令，格式为 JSON 数组，例如 `["python", "-B", "check.py"]`。
+2. 按角色选择平台，输入关键词后展开列表筛选模型，也可手动输入模型 ID。Codex 读取本机 CLI 目录，STA1N 读取公开价格目录。其他平台读取目录需要相应环境变量。目录可见性并不保证调用权限。
+3. 用同一单位填写每次调用的预估费用和总上限。确认后可在同一窗口查看每个角色的公开发言和检查结果。点击停止会阻止后续请求，当前步骤会先完成，已写入的改动会保留。
+
+### 跨厂商实测
+
+[下载完整 HTML 记录](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.3.0/cross-provider.html)，或打开[仓库副本](examples/cross-provider.html)。STA1N 上的 Gemini 4 Carbon High 规划，Claude Sonnet 5.5 复核并提醒保留混合换行符。Codex CLI 请求 GPT-6.3 Astra 提交替换内容，程序写入后通过 7 项检查，GPT-6.2 Astra 独立检查通过。
+
+网关返回的 Gemini 标识省略了 High。Claude 回复内容完整，但接口把输出 Token 记为零。报告保留了原始统计，数字可能不完整，不能据此确认后端身份或实际费用。
+
+### 预算与停止条件
+
+指定文件模式下，在 `--verify` 前加 `--budget 0.53 --rates 0.38 0.15 0 0 --token-limit 60000`。示例价格依次对应规划、复核、执行、检查，请按实际计费方式修改。订阅服务不计算额外按次费用时可填 0。
+
+- 四次预估总额超过上限时，在首次请求前阻止运行。程序不读余额或账单，无法限制供应商按量计费的最终扣款。
+- Token 限制根据每次回复后的输入和输出用量检查，单次可能超额。启用后，用量缺失或异常时停止。设为 0 可关闭。
+- 本次跨厂商报告仅使用按次预估。如果开启 Token 限制，会在 Claude 回复后因统计异常停止。
+
 ## 查看四个模型的实际协作
 
 [下载本次真实报告](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.2.0/clamp-run.html)，或在本机打开 [examples/clamp-run.html](examples/clamp-run.html)。这次用 Codex CLI 分别请求四个模型。原始函数未通过测试，执行者提交了一处精确替换，程序写入后通过 7 项边界检查。检查者对照新旧内容和测试退出码，给出通过依据。
