@@ -1,0 +1,66 @@
+name: Build and verify PyPI packages
+on:
+  push:
+    paths:
+      - '.github/workflows/publish.yml'
+      - 'pyproject.toml'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish from the matching version tag after configuring PyPI trust'
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: python -m pip install build twine
+      - run: python -m build
+      - run: python -m twine check --strict dist/*
+      - run: python -m pip install --no-deps dist/*.whl
+      - run: python -B -m unittest discover -s tests
+      - name: Check package metadata and installed entry point
+        working-directory: ${{ runner.temp }}
+        shell: python
+        env:
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          import os, subprocess
+          from importlib.metadata import version
+          tag = os.environ["RELEASE_TAG"]
+          if tag and tag != "v" + version("relayproof"):
+              raise SystemExit("Tag does not match wheel version")
+          subprocess.run(["relayproof", "demo"], check=True)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-packages
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && startsWith(github.ref, 'refs/tags/v')
+    needs: packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-packages
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
