@@ -1,10 +1,8 @@
-### 0.4.2 · 跨平台协作
+### 0.5.0 · 按名称选任务，每个阶段可添加多个模型
 
-新增阿里云千问 Token Plan 中国站连接，可用三平台预设将独立复审分配给 Kimi。下方实测使用 OpenAI 和 STA1N，未请求阿里云推理。
+点击「按名称选任务」搜索本机标题。选择后只带入任务名称和目录，原聊天正文不会自动加载。点「＋」增加同阶段模型，点目录数量可搜索。支持保存组合、限制交接长度、统一写入与多模型独立验收。
 
-连接 OpenAI 与 STA1N 后可一键分配角色。支持多行任务、折叠预算和独立验证状态。下方 three-models.html 提供本次公开示例的四次真实回复与本地验证结果。预估数值为请求配额，非实际费用。
-
-Use **跨平台协作** to populate a mixed team. This release adds a multiline task field, collapsible limits and separate evidence for file changes and local verification. The attached three-models.html shows the actual API handoffs and local result. Quota units are not charges.
+Search local task titles. Use + to add multiple models per stage. The desktop now limits handoffs, stages edits in memory, and requires all independent reviewers to approve. Each model row is a separate request. The attached three-model report is from a previous release.
 
 ### 独立桌面版 · Standalone desktop
 
@@ -16,4 +14,4 @@ Use **离线体验** for a local scripted demo. Use **API 连接** to add your o
 
 Select only files you can share with all providers. The built-in check parses Python, JSON and TOML without executing them. A custom verification command runs with local permissions and needs its own tools. Use trusted, isolated projects. User-supplied estimates cannot cap the provider's actual bill.
 
-[中文指南](https://github.com/ljp20260803-web/RelayProof/blob/v0.4.2/README.zh-CN.md) · [English](https://github.com/ljp20260803-web/RelayProof/blob/v0.4.2/README.md)
+[中文指南](https://github.com/ljp20260803-web/RelayProof/blob/v0.5.0/README.zh-CN.md) · [English](https://github.com/ljp20260803-web/RelayProof/blob/v0.5.0/README.md)

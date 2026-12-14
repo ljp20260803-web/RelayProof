@@ -30,6 +30,19 @@ def smoke():
         app.preset(True, aliyun=True)
         assert app.rows["Review"][0].get() == "阿里云"
         assert app.rows["Review"][1].get() == "kimi-k3.1-pro"
+        app.cache["sta1n"] = ["gemini-test-a", "gemini-test-b", "claude-test"]
+        app.populate("sta1n")
+        member = app.add_member("Plan")
+        query, results, confirm = app.browse_models(member)
+        assert results.size() == 3
+        query.set("gemini")
+        assert results.size() == 2
+        confirm()
+        assert len(app.rows[member][1]["values"]) == 3
+        assert app.chosen()[member] == "sta1n:gemini-test-a"
+        app.save_selection()
+        app.remove_member(member)
+        assert app.restore_selection() and len(app.rows) == 5
         app.preset(False)
         result = [1]
 
