@@ -6,9 +6,9 @@ RelayProof runs a four-stage code change with direct API connections or the opti
 
 [![Cross-platform checks](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml/badge.svg)](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml)
 
-## Windows and Linux · 0.5.0
+## Windows and Linux · 0.6.0
 
-[Windows x64](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.5.0/RelayProof-Windows-x64.exe) · [Linux x86-64](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.5.0/RelayProof-Linux-x86_64.tar.gz) · [Checksums](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.5.0/SHA256SUMS.txt)
+[Windows x64](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.6.0/RelayProof-Windows-x64.exe) · [Linux x86-64](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.6.0/RelayProof-Linux-x86_64.tar.gz) · [Checksums](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.6.0/SHA256SUMS.txt)
 
 The desktop builds include Python, Tk and a CA bundle. Windows builds are unsigned. For Linux, extract the archive and launch `./RelayProof` on a graphical desktop with an X11 display or XWayland. The Linux build targets Ubuntu 22.04 or compatible newer glibc systems. The desktop interface is currently in Chinese.
 
@@ -16,7 +16,13 @@ The desktop builds include Python, Tk and a CA bundle. Windows builds are unsign
 
 Desktop users can look up local Codex titles and saved RelayProof tasks with **按名称选任务**. This copies a title and directory only. Add the actual instructions and select shareable files. No Codex chat transcript is read. Use **＋** to add another model to any stage and **－** to remove an extra row. The count button opens a separate directory search. **保存组合** saves the selected providers and model IDs locally for next launch.
 
-Each row makes one sequential request. Handoffs use excerpts of the last four replies, up to 1,200 characters total, plus the task and selected files. Explicitly reused summaries have a separate 1,200-character limit. Editors work on an in-memory draft before one write and verification phase. Each reviewer sees the task, changed files before and after, and local evidence independently. All must approve. The bundled live report predates this feature.
+### Planning rounds
+
+The desktop defaults to two rounds. Economy (1) uses sequential handoffs. Standard (2) starts with independent proposals and then cross-review. Deep (3) adds a final consensus round. Custom allows 1–99 rounds. Each planner makes one request per round. Every other model row runs once. Three planners, two rounds and three other rows allow at most nine calls. The confirmation and estimated budget use this maximum.
+
+Later rounds share the same snapshot of the preceding proposals. Only unanimous explicit votes with reasons for one complete proposal skip remaining planning calls. A solo planner self-checks. Unresolved proposals go to refinement at the limit. Execution, verification and review still run. **保存组合** also saves the mode. **离线体验** demonstrates the selected round limit with two scripted planners.
+
+Handoffs use up to 1,200 characters total, plus the task and selected files. Planning shares this allowance across participants. Later stages normally use up to four recent excerpts. Explicitly reused summaries have a separate 1,200-character limit. Editors work on an in-memory draft before one write and verification phase. Each reviewer sees the task, changed files before and after, and local evidence independently. All must approve. The bundled live report predates this feature.
 
 ### Cross-provider preset
 
@@ -24,7 +30,7 @@ The **三平台 · 阿里云复审** preset uses a third credential for the fina
 
 Connect OpenAI and STA1N and select **跨平台协作** to fill all four roles. **仅 OpenAI** switches back. The timeline distinguishes model replies, local file changes and command results. Expand **预算与估价** for per-call estimates and token limits. A zero estimate does not mean free usage. An enabled token guard stops on missing or zero output counts.
 
-[Download the real run](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.5.0/three-models.html) · [Repository copy](examples/three-models.html). Gemini proposed a change and Claude challenged an unverified testing claim via STA1N. OpenAI GPT-4.1 mini proposed the exact replacement. The host applied it and ran seven assertions before GPT-4o mini reviewed it. Replies are unedited and can contain errors. Each call counts as one unit here. The gateway shortened the Gemini ID and reported zero output tokens for Claude. Neither billing nor backend identity can be verified from this transcript.
+[Download the real run](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.6.0/three-models.html) · [Repository copy](examples/three-models.html). Gemini proposed a change and Claude challenged an unverified testing claim via STA1N. OpenAI GPT-4.1 mini proposed the exact replacement. The host applied it and ran seven assertions before GPT-4o mini reviewed it. Replies are unedited and can contain errors. Each call counts as one unit here. The gateway shortened the Gemini ID and reported zero output tokens for Claude. Neither billing nor backend identity can be verified from this transcript.
 
 The desktop accepts an optional encrypted `RelayProof.rpk` beside the executable. Three existing credentials take precedence. Otherwise a separate unlock code loads the profile for this session. Keep these files and codes private and separate from each other.
 

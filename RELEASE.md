@@ -1,8 +1,8 @@
-### 0.5.0 · 按名称选任务，每个阶段可添加多个模型
+### 0.6.0 · 多轮规划
 
-点击「按名称选任务」搜索本机标题。选择后只带入任务名称和目录，原聊天正文不会自动加载。点「＋」增加同阶段模型，点目录数量可搜索。支持保存组合、限制交接长度、统一写入与多模型独立验收。
+默认两轮，首轮独立提案，第二轮交叉评议。可改为节省一轮、深度三轮或自定义 1 至 99 轮。全员明确赞成同一份完整方案时，自动跳过余下规划调用。后续复核、执行、验证和检查保持不变。启动前会显示最多调用次数和费用预估，离线体验可演示多轮协作。
 
-Search local task titles. Use + to add multiple models per stage. The desktop now limits handoffs, stages edits in memory, and requires all independent reviewers to approve. Each model row is a separate request. The attached three-model report is from a previous release.
+Two planning rounds by default, with one-round, three-round and custom modes. Explicit agreement on the same complete proposal ends planning early. The confirmation shows maximum calls and estimated cost. The included three-model HTML transcript predates this feature.
 
 ### 独立桌面版 · Standalone desktop
 
@@ -14,4 +14,4 @@ Use **离线体验** for a local scripted demo. Use **API 连接** to add your o
 
 Select only files you can share with all providers. The built-in check parses Python, JSON and TOML without executing them. A custom verification command runs with local permissions and needs its own tools. Use trusted, isolated projects. User-supplied estimates cannot cap the provider's actual bill.
 
-[中文指南](https://github.com/ljp20260803-web/RelayProof/blob/v0.5.0/README.zh-CN.md) · [English](https://github.com/ljp20260803-web/RelayProof/blob/v0.5.0/README.md)
+[中文指南](https://github.com/ljp20260803-web/RelayProof/blob/v0.6.0/README.zh-CN.md) · [English](https://github.com/ljp20260803-web/RelayProof/blob/v0.6.0/README.md)

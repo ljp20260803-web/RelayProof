@@ -40,9 +40,20 @@ def smoke():
         confirm()
         assert len(app.rows[member][1]["values"]) == 3
         assert app.chosen()[member] == "sta1n:gemini-test-a"
+        from relayproof.planning import MODES
+        assert app.mode.get() == MODES[1] and "最多 7 次" in app.call_count.get()
+        app.mode.set(MODES[0])
+        assert "最多 5 次" in app.call_count.get()
+        app.mode.set(MODES[2])
+        assert "最多 9 次" in app.call_count.get()
+        app.mode.set(MODES[3])
+        app.custom.set("5")
+        assert "最多 13 次" in app.call_count.get()
         app.save_selection()
+        app.mode.set(MODES[1])
         app.remove_member(member)
         assert app.restore_selection() and len(app.rows) == 5
+        assert app.mode.get() == MODES[3] and app.custom.get() == "5"
         app.preset(False)
         result = [1]
 
@@ -51,6 +62,7 @@ def smoke():
                 root.after(80, check)
                 return
             if (app.status.get() == "通过" and app.path is not None and app.path.is_file()
+                    and "跳过 6 次规划调用" in app.log.get("1.0", "end")
                     and "Verification exit 0" in app.log.get("1.0", "end")
                     and "退出码 0" in app.proof.get()
                     and all(app.log.tag_ranges(tag) for tag in ("proof", "model", "change"))

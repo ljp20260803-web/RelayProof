@@ -6,9 +6,9 @@ RelayProof 把一次代码修改分成规划、润色、执行、检查四步。
 
 [![跨平台测试](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml/badge.svg)](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml)
 
-## Windows 和 Linux 独立版 · 0.5.0
+## Windows 和 Linux 独立版 · 0.6.0
 
-[Windows x64](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.5.0/RelayProof-Windows-x64.exe) · [Linux x86-64](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.5.0/RelayProof-Linux-x86_64.tar.gz) · [校验值](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.5.0/SHA256SUMS.txt)
+[Windows x64](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.6.0/RelayProof-Windows-x64.exe) · [Linux x86-64](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.6.0/RelayProof-Linux-x86_64.tar.gz) · [校验值](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.6.0/SHA256SUMS.txt)
 
 Windows 直接运行 EXE，当前版本未签名。Linux 解压后在图形桌面运行 `./RelayProof`。Linux 包在 Ubuntu 22.04 构建，面向兼容的 glibc 环境，需 X11 或 XWayland。两个桌面包均内置 Python、Tk 与证书。使用普通文件夹及内置检查时无需安装 Codex、Git 或额外的 Python。
 
@@ -18,7 +18,18 @@ Windows 直接运行 EXE，当前版本未签名。Linux 解压后在图形桌�
 
 每个阶段点 **＋** 添加模型，点 **－** 删除增补行。每行可以独立换平台。点 **选 · 数量** 搜索，普通下拉始终保留完整目录。**保存组合** 在本机保存模型和平台，下次打开自动恢复。**我的组合** 可随时恢复。预设会替换当前各行。请先确认所选模型支持文本请求。
 
-桌面端按行依次请求，每行计一次费用预估。阶段交接只带最近四条发言的首尾节选，合计最多 1200 字符。每次仍发送任务和所选文件，独立复审只看任务、变更文件前后版本和验证信息。手动带入的历史摘要另限 1200 字符。执行模型依次处理内存草稿，最后统一写入，再运行一次验证。独立检查者都给出带依据的 PASS 才算通过。原有三模型 HTML 示例来自先前版本。
+### 规划轮数
+
+| 模式 | 最多轮数 | 规划方式 |
+| --- | --- | --- |
+| 节省 | 1 | 按行补充前面的建议 |
+| 标准（默认） | 2 | 首轮独立提案，第二轮交叉评议 |
+| 深度 | 3 | 第三轮尝试形成共同方案 |
+| 自定义 | 1–99 | 按选定轮数执行，同样适用提前结束规则 |
+
+多轮时每位规划者只看上一轮的同一组方案节选。若所有规划者明确同意同一个未截短的方案并说明理由，剩余规划轮次会跳过，不再调用。单个规划者在首轮后做自查。达到轮数上限仍有分歧时，由方案复核处理。后续的执行、验证与独立检查仍需完成。点击 **保存组合** 同时保存轮数，旧组合默认为标准。点击 **离线体验** 可用两个模拟角色测试此设置。
+
+每位规划者每轮调用一次，其余每行调用一次。例如 3 位规划者、2 轮和另外 3 行，最多 9 次调用。启动前按最大次数核对预估费用。每次交接最多 1200 字符，规划阶段按人数分配，后续阶段通常保留最近 4 条节选。每次仍发送任务和所选文件，独立复审只看任务、变更文件前后版本和验证信息。手动带入的历史摘要另限 1200 字符。执行模型依次处理内存草稿，最后统一写入，再运行一次验证。独立检查者都给出带依据的 PASS 才算通过。原有三模型 HTML 示例来自先前版本。
 
 ### 一键选择跨平台组合
 
@@ -26,7 +37,7 @@ Windows 直接运行 EXE，当前版本未签名。Linux 解压后在图形桌�
 
 配置 OpenAI 与 STA1N 后，点 **跨平台协作** 可填入四个角色。点 **仅 OpenAI** 可切回单一平台。右侧用不同颜色区分模型发言、实际改动和本机验证，顶部单独显示退出码。展开 **预算与估价** 可设置按次预估及 Token 上限。估价为 0 仍可能收费。开启 Token 限制后，接口用量缺失或输出为零会阻止后续请求。
 
-[下载本次实测报告](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.5.0/three-models.html) · [仓库副本](examples/three-models.html)。STA1N Gemini 4 Carbon High 提出计划，Claude Sonnet 5.5 指出手算不能充当实测，官方 GPT-4.1 mini 返回修改，程序写入文件并跑完 7 项断言，官方 GPT-4o mini 给出通过结论。报告保留各模型原话，包括不准确的陈述。每次请求按 1 个配额单位记录，不能推算账单。网关返回的 Gemini 名称省略了 High，Claude 输出用量为零。
+[下载本次实测报告](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.6.0/three-models.html) · [仓库副本](examples/three-models.html)。STA1N Gemini 4 Carbon High 提出计划，Claude Sonnet 5.5 指出手算不能充当实测，官方 GPT-4.1 mini 返回修改，程序写入文件并跑完 7 项断言，官方 GPT-4o mini 给出通过结论。报告保留各模型原话，包括不准确的陈述。每次请求按 1 个配额单位记录，不能推算账单。网关返回的 Gemini 名称省略了 High，Claude 输出用量为零。
 
 个人配置可使用与程序同目录的加密文件 `RelayProof.rpk`。已有三把密钥时优先使用现有值，否则启动时输入独立解锁码，仅在本次进程载入。请将配置与解锁码分开保管，切勿分享。公开包不含个人配置。
 
