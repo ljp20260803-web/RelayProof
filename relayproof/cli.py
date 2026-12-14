@@ -8,6 +8,7 @@ import webbrowser
 
 from pathlib import Path
 
+from .budget import Budget
 from .exchange import ENDPOINTS, Exchange, route
 from .report import Report
 from .workflow import Halt, PROMPTS, run
@@ -51,6 +52,7 @@ def demo(report, fail=False):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="relayproof")
     modes = parser.add_subparsers(dest="mode", required=True)
+    modes.add_parser("gui", help="Launch the native desktop workspace")
     sample = modes.add_parser("demo", help="Run a temporary offline Git example")
     sample.add_argument("--fail", action="store_true", help="Deliberately fail the check")
     live = modes.add_parser("run", help="Allow the executor to edit the current Git project")
@@ -66,7 +68,17 @@ def main(argv=None):
     live.add_argument("--apply", required=True, action="store_true",
                       help="Allow workspace writes and run the local check with your permissions")
     live.add_argument("--verify", nargs=argparse.REMAINDER, help="Last option: executable and arguments")
+    live.add_argument("--budget", help="Estimated total cost ceiling, requires --rates and --file")
+    live.add_argument("--rates", nargs=4, help="Flat estimates in role order and the same unit as --budget")
+    live.add_argument("--token-limit", type=int, default=0, help="Stop after reaching reported token limit")
     args = parser.parse_args(argv)
+    if args.mode == "gui":
+        try:
+            from .desktop import launch
+        except ImportError:
+            parser.error("Install Python with Tk support to use the desktop workspace.")
+        return launch()
+    budget = None
     if not shutil.which("git"):
         parser.error("Git is required.")
     is_demo = args.mode == "demo"
@@ -77,6 +89,10 @@ def main(argv=None):
         models = {role: getattr(args, role.lower() + "_model") or args.model for role in PROMPTS}
         try:
             routes = [route(model) for model in models.values()]
+            if args.budget is not None or args.rates or args.token_limit:
+                if not args.file or (args.budget is None) != (args.rates is None):
+                    parser.error("Limits require --file. Use --budget and --rates together.")
+                budget = Budget.create(args.budget or 0, args.rates or [0]*4, args.token_limit)
         except Halt as exc:
             parser.error(str(exc))
         if any(not name.strip() or name.startswith("-") for _, name in routes):
@@ -108,6 +124,6 @@ def main(argv=None):
     if is_demo:
         return demo(report, args.fail)
     if args.file:
-        return run(root, task, models, args.verify, report, Exchange(args.file, report))
+        return run(root, task, models, args.verify, report, Exchange(args.file, report, budget))
     models = {role: route(model)[1] for role, model in models.items()}
     return run(root, task, models, args.verify, report)

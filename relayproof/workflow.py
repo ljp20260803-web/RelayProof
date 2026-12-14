@@ -17,7 +17,7 @@ class Halt(Exception):
 
 def git(root, *args):
     result = subprocess.run(
-        ["git", "-C", str(root), *args], capture_output=True, timeout=60
+        ["git", "-C", str(root), *args], capture_output=True, env=child_env(), timeout=60
     )
     if result.returncode:
         raise Halt(f"Git {args[0]} failed. Use a Git checkout with an existing commit.")

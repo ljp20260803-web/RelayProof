@@ -30,6 +30,8 @@ class Report:
         self.message = ""
         self.started = time.monotonic()
         self.current = None
+        self.cost = ""
+        self.on_update = None
         print(f"RelayProof  /  {self.task}", flush=True)
 
     def tr(self, en, zh=None):
@@ -66,7 +68,7 @@ class Report:
         if isinstance(usage, dict):
             a = usage.get("input_tokens", usage.get("prompt_tokens"))
             b = usage.get("output_tokens", usage.get("completion_tokens"))
-            if isinstance(a, int) and isinstance(b, int):
+            if type(a) is int and type(b) is int and a >= 0 and b >= 0:
                 step["tokens"] = (a, b)
 
     def has_reply(self):
@@ -93,6 +95,8 @@ class Report:
             os.replace(tmp.name, self.path)
         finally:
             Path(tmp.name).unlink(missing_ok=True)
+        if self.on_update:
+            self.on_update(self)
 
     def render(self, now):
         esc, tr = html.escape, self.tr
@@ -121,6 +125,8 @@ class Report:
             if data["tokens"]:
                 a, b = data["tokens"]
                 meta.append(f"↑ {a:,}  ↓ {b:,} tokens")
+                if b == 0:
+                    meta.append(tr("Zero reported output · usage uncertain", "接口报告零输出 · 用量可能不完整"))
             notes = "".join(f'<pre>{esc(note)}</pre>' for note in data["notes"])
             if not notes:
                 text = tr("Waiting for a public reply…", "正在等待公开回复…")
@@ -137,6 +143,8 @@ class Report:
         elif active:
             message = tr("Updates every 3s", "每 3 秒自动更新")
         tone = self.status.lower()
+        cost = (f'<small>{tr("Estimated / cap · calls", "预计费用 / 上限 · 请求数")}</small>'
+                f'<b>{esc(self.cost)}</b>') if self.cost else ""
         lang = "zh-CN" if self.zh else "en"
         return f"""<!doctype html><html lang="{lang}"><head><meta charset="utf-8">{refresh}
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
@@ -146,7 +154,7 @@ class Report:
 <span class="{tone}"><em>{tr(self.status)}</em></span></nav>
 <main><aside><h2>{tr("Run stages", "协作流程")}</h2>{''.join(steps)}
 <div class="totals"><small>{tr("Reported tokens", "已报告的 Token 用量")} · {len(counts)}/4</small>
-<strong>{tokens}</strong><small>{tr("Requested model IDs shown. Local report only.", "显示请求的模型 ID · 报告仅保存在本地")}</small></div></aside>
+<strong>{tokens}</strong>{cost}<small>{tr("Requested model IDs shown. Local report only.", "显示请求的模型 ID · 报告仅保存在本地")}</small></div></aside>
 <section><h2>{tr("Task", "本次任务")}</h2><h1>{esc(self.task)}</h1>
 <div class="notice {tone}"><em>{tr(self.status)}</em><span>{esc(message)}</span>
 <time>{now-self.started:.1f}s</time></div>
