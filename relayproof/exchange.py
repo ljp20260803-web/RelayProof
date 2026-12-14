@@ -202,7 +202,8 @@ def isolated_codex(name, prompt):
 
 
 class Exchange:
-    def __init__(self, names, report, budget=None, cancel=None, folder=False, memory="", compact=False):
+    def __init__(self, names, report, budget=None, cancel=None, folder=False, memory="", compact=False, planning=None):
+        self.planning = planning
         self.compact = compact
         self.folder, self.memory = folder, memory
         self.budget, self.cancel = budget, cancel
@@ -230,7 +231,13 @@ class Exchange:
             files = self.staged
             instruction += (" These files already include prior proposed edits held in memory. "
                             "Improve only what is missing. If complete, return exactly NO_CHANGE.")
-        if role in ("Plan", "Refine") and slot != role:
+        if role == "Plan" and self.planning:
+            from .planning import instructions
+            instruction = instructions(packet)
+        elif role == "Refine" and self.planning:
+            instruction += (" Reconcile the supplied final plans and remaining differences. "
+                            "Preserve accepted requirements and specify the implementation.")
+        elif role in ("Plan", "Refine") and slot != role:
             instruction += (" Read the earlier same-stage handoffs. Address a concrete point of "
                             "agreement or disagreement and contribute your own recommendation.")
         context = dict(packet, files=files)

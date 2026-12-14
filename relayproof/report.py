@@ -29,7 +29,10 @@ def positions(models):
 
 
 def role_name(slot):
-    role, _, number = slot.partition("_")
+    original, _, turn = slot.partition("_R")
+    role, _, number = original.partition("_")
+    if role == "Plan":
+        return f"第 {turn or 1} 轮 · 规划 {number or 1}"
     return ZH.get(role, role) + (" " + number if number else "")
 
 
@@ -45,6 +48,8 @@ class Report:
         self.started = time.monotonic()
         self.current = None
         self.cost = ""
+        self.planning_result = ""
+        self.skipped = set()
         self.on_update = None
         print(f"RelayProof  /  {self.task}", flush=True)
 
@@ -125,7 +130,7 @@ class Report:
             label = tr(role, role_name(role))
             data = self.steps.get(role)
             state = (self.status if role == self.current else "Done") if data else (
-                "Waiting" if active else "Skipped")
+                "Waiting" if active and role not in self.skipped else "Skipped")
             style = state.lower()
             link = f'href="#{role}"' if data else 'aria-disabled="true"'
             steps.append(f'<a {link} class="{style}"><i>{index:02}</i><span>{label}'
@@ -168,6 +173,8 @@ class Report:
         tone = self.status.lower()
         cost = (f'<small>{tr("Estimated / cap · calls", "预计费用 / 上限 · 请求数")}</small>'
                 f'<b>{esc(self.cost)}</b>') if self.cost else ""
+        decision = (f'<div class="notice done">{esc(self.planning_result)}</div>'
+                    if self.planning_result else "")
         lang = "zh-CN" if self.zh else "en"
         return f"""<!doctype html><html lang="{lang}"><head><meta charset="utf-8">{refresh}
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
@@ -181,7 +188,7 @@ class Report:
 <section><h2>{tr("Task", "本次任务")}</h2><h1>{esc(self.task)}</h1>
 <div class="notice {tone}"><em>{tr(self.status)}</em><span>{esc(message)}</span>
 <time>{now-self.started:.1f}s</time></div>
-<h2>{tr("Public handoffs & checks", "公开发言与验证记录")}</h2>{''.join(cards)}</section></main></body></html>"""
+{decision}<h2>{tr("Public handoffs & checks", "公开发言与验证记录")}</h2>{''.join(cards)}</section></main></body></html>"""
 
 
 STYLE = """

@@ -65,7 +65,7 @@ class Folder:
             path.unlink(missing_ok=True)
 
 
-def example(report, fail=False):
+def example(report, fail=False, rounds=None):
     """Run an offline, deterministic example without external executables."""
     from .workflow import PROMPTS, run
     with tempfile.TemporaryDirectory() as tmp:
@@ -74,6 +74,12 @@ def example(report, fail=False):
         file.write_text('{"red": "#00ff00"}', encoding="utf-8")
         report.mode = report.tr("Offline demo · scripted roles", "离线演示 · 预设发言")
         def scripted(root, role, model, packet):
+            if role.startswith("Plan") and rounds:
+                if packet["planning_round"] > 1:
+                    return "AGREE Plan\n同意第一项方案，保留键名并验证红色通道。"
+                if role == "Plan":
+                    return "只改 red 的值为 #ff0000，保留原有键名，再核对 JSON。"
+                return "检查 RGB 的三个通道，要求红色为 255，绿色和蓝色均为 0。"
             if role == "Plan":
                 return "Correct the red color in colors.json."
             if role == "Refine":
@@ -85,7 +91,13 @@ def example(report, fail=False):
             return "PASS\nThe new value is red. The JSON check passed."
         def verify():
             return int(json.loads(file.read_text("utf-8")) != {"red": "#ff0000"})
-        return run(root, report.task, {r: "scripted" for r in PROMPTS}, verify,
+        models = {r: "scripted" for r in PROMPTS}
+        if rounds:
+            from .planning import Planning
+            models.update(Plan="模拟 A", Plan_2="模拟 B")
+            scripted.planning = Planning(models, rounds)
+            models = scripted.planning.models
+        return run(root, report.task, models, verify,
                    report, scripted, selected=["colors.json"])
 
 

@@ -139,8 +139,13 @@ def _stages(root, task, models, verify, report, ask, inspect=snapshot):
     report.configure(models, False)
     final_editor = next(k for k in reversed(slots) if stage(k) == "Execute")
     rejected = []
+    planning = getattr(ask, "planning", None)
     for slot in slots:
         role = stage(slot)
+        if planning and slot in planning.skipped:
+            if getattr(ask, "budget", None):
+                ask.budget.skip_planning(slot)
+            continue
         report.start(slot, models[slot])
         context = packet
         if len(slots) > len(PROMPTS):
@@ -151,6 +156,11 @@ def _stages(root, task, models, verify, report, ask, inspect=snapshot):
             short = {k: text if len(text) <= limit else text[:limit//2-1] + "…" + text[-limit//2:]
                      for k, text in recent}
             context = dict(context, handoffs=short)
+        if planning and role == "Plan":
+            context = dict(task=task, **planning.context(slot))
+        elif planning and slot == "Refine":
+            context = dict(context, handoffs=planning.visible.copy(),
+                           consensus_slot=planning.winner)
         report.inherits(list(context["handoffs"]))
         answer = ask(root, slot, models[slot], context).strip()
         if not answer:
@@ -159,7 +169,14 @@ def _stages(root, task, models, verify, report, ask, inspect=snapshot):
             report.note(answer)
         if answer.splitlines()[0].strip() == "BLOCKED":
             raise Halt(f"{slot} reported a blocker.")
-        if role != "Review":
+        if planning and role == "Plan":
+            planning.record(slot, answer)
+            if planning.outcome:
+                packet["handoffs"] = planning.visible.copy()
+                report.planning_result = planning.outcome
+                report.skipped = planning.skipped
+                report.save()
+        elif role != "Review":
             packet["handoffs"][slot] = answer
         current = inspect(root)
         if current.head != initial.head:

@@ -24,6 +24,7 @@ class Budget:
     spent: Decimal = Decimal(0)
     tokens: int = 0
     calls: int = 0
+    skipped: int = 0
 
     @classmethod
     def create(cls, cap, rates, limit=0, slots=None):
@@ -35,8 +36,15 @@ class Budget:
             raise Halt("Total estimated cost exceeds the run budget. No requests sent.")
         return plan
 
+    def skip_planning(self, slot):
+        index = self.calls + self.skipped
+        if not slot.startswith("Plan_") or index >= len(self.rates) or tuple(self.rates)[index] != slot:
+            raise Halt("Invalid planning skip.")
+        self.skipped += 1
+
     def reserve(self, role):
-        if self.calls >= len(self.rates) or role != tuple(self.rates)[self.calls]:
+        index = self.calls + self.skipped
+        if index >= len(self.rates) or role != tuple(self.rates)[index]:
             raise Halt("Duplicate or out-of-order request blocked.")
         if self.spent + self.rates[role] > self.cap:
             raise Halt("Cost limit reached.")

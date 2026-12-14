@@ -16,6 +16,7 @@ from tkinter.scrolledtext import ScrolledText
 
 from .profile import activate, store_key, history_dir, previous, remember, task_index, saved_team, save_team
 from .budget import Budget
+from .planning import MODES, Planning, round_count
 from .exchange import ENDPOINTS, Exchange, NoRedirect, route
 from .report import Report, ZH, role_name, stage, positions, public
 from .workflow import Halt, PROMPTS, child_env, run
@@ -84,7 +85,7 @@ def validate(models, verify, prices, cap, tokens):
 class Desktop:
     def __init__(self, root):
         self.root = root
-        root.title("RelayProof 0.5.0   /   多模型协作")
+        root.title("RelayProof 0.6.0   /   多模型协作")
         root.geometry(f"{min(1180, root.winfo_screenwidth()-40)}x{min(810, root.winfo_screenheight()-90)}")
         root.minsize(960, 620)
         root.configure(bg=BG)
@@ -177,7 +178,17 @@ class Desktop:
         self.connections_label = tk.StringVar()
         self.button(line, "三平台 · 阿里云复审", lambda: self.preset(True, aliyun=True)).pack(side="left")
         self.label(left, self.connections_label, 9, GREEN).pack(anchor="w")
-        self.label(left, "点 ＋ 同阶段添加模型，按行依次发言。点数量搜索完整目录。", 9, MUTED).pack(anchor="w")
+        line = self.row(left)
+        self.mode = tk.StringVar(value=MODES[1])
+        self.custom = tk.StringVar(value="4")
+        self.label(line, "规划轮数", 9, INK, True).pack(side="left")
+        ttk.Combobox(line, values=MODES, textvariable=self.mode, width=12,
+                     state="readonly").pack(side="left", padx=6)
+        self.spinner = ttk.Spinbox(line, from_=1, to=99, width=4, textvariable=self.custom)
+        self.call_count = tk.StringVar()
+        self.label(line, self.call_count, 9, GREEN).pack(side="right")
+        self.round_hint = tk.StringVar()
+        self.label(left, self.round_hint, 9, MUTED, False, 460).pack(anchor="w")
         self.limits = tk.Frame(left, bg=WHITE)
         for role in PROMPTS:
             group = tk.Frame(left, bg=WHITE)
@@ -187,8 +198,10 @@ class Desktop:
         line = self.row(left)
         self.advanced = self.button(line, "＋ 预算与估价", self.toggle_budget)
         self.advanced.pack(side="left")
-        self.call_count = tk.StringVar(value="共 4 次调用 · 估价 0 仍可能收费")
-        self.label(line, self.call_count, 9, MUTED).pack(side="left", padx=8)
+        self.mode.trace_add("write", self.update_count)
+        self.custom.trace_add("write", self.update_count)
+        self.update_count()
+        self.label(line, "估价 0 仍可能收费 · 每行按每次请求估价", 9, MUTED).pack(side="left", padx=8)
         line = self.row(self.limits)
         for title, var in [("预计费用上限", self.cap), ("Token 上限", self.tokens)]:
             self.label(line, title, 9).pack(side="left")
@@ -214,8 +227,8 @@ class Desktop:
         self.log.tag_config("proof", foreground="#055b4a", background="#def5ec", spacing1=10)
         self.log.insert("end", "从「按名称选任务」找原来的聊天，或直接填写本次要求。\n\n"
                         "只读取任务标题和目录，不读取原聊天正文。选好可共享文件后再开始。\n\n"
-                        "每个阶段都能加模型。规划和复核依次交接，执行统一写入，本地验证后由各检查者独立给出结论。\n\n"
-                        "默认只传最近 4 条发言节选，合计不超过 1200 字。完整发言在这里查看。\n\n"
+                        "点 ＋ 为同一阶段添加模型，点数量搜索目录。执行统一写入，本地验证后由各检查者独立给出结论。\n\n"
+                        "第二轮起只带上一轮方案节选，交接最多 1200 字。全员明确同意同一个完整方案才会提前结束规划。\n\n"
                         "内置检查只验证 Python、JSON 和 TOML 语法。离线体验不调用模型。")
         self.log.configure(state="disabled")
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -397,8 +410,27 @@ class Desktop:
             if not self.limits.winfo_manager():
                 self.toggle_budget()
 
-    def update_count(self):
-        self.call_count.set(f"共 {len(self.rows)} 次调用 · 估价 0 仍可能收费")
+    def update_count(self, *_):
+        if self.mode.get() == MODES[3]:
+            self.spinner.pack(side="left")
+        else:
+            self.spinner.pack_forget()
+        try:
+            rounds = round_count(self.mode.get(), self.custom.get())
+        except Halt as exc:
+            self.call_count.set("请输入有效轮数")
+            self.round_hint.set(str(exc))
+            return
+        n = sum(stage(k) == "Plan" for k in self.rows)
+        maximum = len(self.rows) + n * (rounds - 1)
+        self.call_count.set(f"规划 {n} × {rounds}  ·  总计最多 {maximum} 次")
+        if rounds == 1:
+            hint = "一轮顺序规划，后面的模型可补充前面的方案。"
+        elif n == 1:
+            hint = f"单模型规划后自查 {rounds - 1} 次。点规划行的 ＋ 加入其他模型讨论。"
+        else:
+            hint = "首轮独立规划，之后交叉评议。全员同意同一方案即结束规划。"
+        self.round_hint.set(hint)
 
     def add_member(self, role):
         i = 2
@@ -437,8 +469,9 @@ class Desktop:
 
     def save_selection(self):
         try:
-            save_team(self.chosen())
-            self.message.set("已保存平台和模型，下次启动自动恢复。任务和密钥不写入组合。")
+            rounds = round_count(self.mode.get(), self.custom.get())
+            save_team({"models": self.chosen(), "rounds": rounds, "mode": self.mode.get()})
+            self.message.set("已保存平台、模型和轮数，下次启动自动恢复。任务和密钥不写入组合。")
         except (OSError, Halt) as exc:
             self.message.set(str(exc) if isinstance(exc, Halt) else "无法保存组合")
 
@@ -446,7 +479,13 @@ class Desktop:
         if self.running:
             return False
         team = saved_team()
+        mode, custom = MODES[1], "4"
         try:
+            if isinstance(team, dict) and "models" in team:
+                mode = team.get("mode")
+                custom = str(team.get("rounds")) if mode == MODES[3] else "4"
+                round_count(mode, custom)
+                team = team["models"]
             if not isinstance(team, dict) or not all(k in team for k in PROMPTS):
                 raise ValueError
             names = {v: k for k, v in PROVIDERS.items()}
@@ -462,6 +501,8 @@ class Desktop:
                 self.message.set("暂无可用组合。选好模型后点击「保存组合」。")
             return False
         self.clear_extras()
+        self.custom.set(custom)
+        self.mode.set(mode)
         for slot, label, name in rows:
             if slot not in self.rows:
                 self.new_row(slot, label, name)
@@ -728,8 +769,9 @@ class Desktop:
         if self.running:
             return
         try:
+            rounds = round_count(self.mode.get(), self.custom.get())
             if sample:
-                task = "Correct red in colors.json"
+                task = "两个模拟模型规划 · 修复 colors.json 的红色值"
                 models = {r: "scripted" for r in PROMPTS}
             else:
                 task = self.task.get("1.0", "end-1c").strip()
@@ -737,7 +779,9 @@ class Desktop:
                 file = self.filename.get()
                 if not task or not file or not self.project.get().strip() or not root.is_dir():
                     raise Halt("请选择项目、文件并填写任务")
-                models = self.chosen()
+                team = self.chosen()
+                planning = Planning(team, rounds)
+                models = planning.models
                 files = json.loads(file) if file.startswith("[") else [file]
                 if not isinstance(files, list) or not files or not all(isinstance(f, str) for f in files):
                     raise Halt("文件列表格式错误")
@@ -759,12 +803,13 @@ class Desktop:
                     verify = shlex.split(check, posix=os.name != "nt")
                     if os.name == "nt":
                         verify = [x.strip('"') for x in verify]
-                budget = validate(models, verify, [p.get() for _, _, p in self.rows.values()],
+                budget = validate(models, verify, [self.rows[k][2].get() for k in planning.origins.values()],
                                   self.cap.get(), self.tokens.get())
                 if budget.cap and any(budget.rates[k] == 0 and route(v)[0] != "codex"
                                       for k, v in models.items()):
                     raise Halt("已设置费用上限，请展开预算并为每个 API 角色填写正数估价")
-                desc = "\n".join(f"{role_name(k)}  ·  {v}" for k, v in models.items())
+                desc = "\n".join(f"{role_name(k) if stage(k) != 'Plan' else '规划 × ' + str(rounds)}  ·  {v}"
+                                 for k, v in team.items())
                 if built_in:
                     def verify():
                         return syntax_check(root, files)
@@ -772,8 +817,8 @@ class Desktop:
                 if memory:
                     desc += "\n将带入上次协作摘要"
                 if not messagebox.askokcancel(
-                    "确认运行", f"本次任务 · {task[:100]}\n共 {len(models)} 次调用 · 选中文件共 {total_bytes} 字节\n"
-                    f"不附带原聊天正文。交接最多 1200 字，复审会收到改动文件前后版本。\n{root}\n可共享且可改写的文件（共 {len(files)} 个）\n{file}\n\n{desc}\n\n预计费用 {sum(budget.rates.values())} / "
+                    "确认运行", f"本次任务 · {task[:100]}\n规划最多 {rounds} 轮 · 总计最多 {len(models)} 次调用 · 选中文件共 {total_bytes} 字节\n"
+                    f"不附带原聊天正文。交接最多 1200 字，复审会收到改动文件前后版本。\n{root}\n可共享且可改写的文件（共 {len(files)} 个）\n{file}\n\n{desc}\n\n最高预估费用 {sum(budget.rates.values())} / "
                     f"{budget.cap}（0 预估不代表免费） · Token 上限 {budget.limit or '不限'}\n文件、任务和前序发言会发给所选服务。执行后写入文件。"
                     f"验证会以本机权限执行，请在隔离环境内运行可信代码。\n\n{self.verify.get()}",
                     parent=self.root):
@@ -810,9 +855,10 @@ class Desktop:
                 report.save()
                 if sample:
                     from .folder import example
-                    example(report)
+                    example(report, rounds=rounds)
                 else:
-                    ask = Exchange(files, report, budget, self.stop, folder=portable, memory=memory, compact=True)
+                    ask = Exchange(files, report, budget, self.stop, folder=portable, memory=memory, compact=True,
+                                   planning=planning)
                     run(root, task, models, verify, report, ask, selected=files if portable else None)
                     if keep:
                         remember(report, root)
@@ -856,7 +902,7 @@ class Desktop:
                 if step["tokens"][1] == 0:
                     uncertain = True
                     lines.append("接口报告零输出，用量不完整，费用仅为估算")
-            elif step["notes"] and report.models[key] != "scripted":
+            elif step["notes"] and not report.mode.startswith("离线") and report.models[key] != "scripted":
                 uncertain = True
                 lines.append("接口未报告用量，费用仅为估算")
             notes = step["notes"]
@@ -865,6 +911,9 @@ class Desktop:
             # Only workflow-generated notes follow the single executor reply.
             if stage(key) == "Execute" and len(notes) > 1:
                 entries.append(("文件改动 · 本机记录", "\n".join(notes[1:]), "change"))
+        if report.planning_result:
+            idx = 1 + sum(stage(k) == "Plan" for k in report.steps)
+            entries.insert(idx, ("规划结论", report.planning_result, "heading"))
         if report.message:
             entries.append((ZH[report.status], report.message, "heading"))
         if report.status == "PASS":
@@ -872,8 +921,12 @@ class Desktop:
         info = f"已报告 Token  {total:,}" if total else "暂无 Token 统计"
         if uncertain:
             info += "（不完整）"
+        if report.current and stage(report.current) == "Plan":
+            info = role_name(report.current) + "  ·  " + info
         if report.cost:
             info += "   ·   预计费用 / 上限  " + report.cost
+        if report.planning_result:
+            info += "\n" + report.planning_result
         self.events.put(("board", ZH[report.status], info, entries, proof))
 
     def poll(self):
