@@ -20,7 +20,7 @@ from .exchange import ENDPOINTS, Exchange, NoRedirect, route
 from .report import Report, ZH
 from .workflow import Halt, PROMPTS, child_env, run
 
-PROVIDERS = {"OpenAI API": "openai", "Codex": "codex", "STA1N": "sta1n", "Gemini": "gemini",
+PROVIDERS = {"OpenAI API": "openai", "Codex": "codex", "STA1N": "sta1n", "阿里云": "aliyun", "Gemini": "gemini",
              "Claude": "claude", "DeepSeek": "deepseek"}
 INK, NAVY, MUTED, GREEN = "#132a46", "#10243d", "#51647c", "#087963"
 BG, WHITE = "#edf2f8", "#ffffff"
@@ -84,7 +84,7 @@ def validate(models, verify, prices, cap, tokens):
 class Desktop:
     def __init__(self, root):
         self.root = root
-        root.title("RelayProof 0.4.1   /   多模型协作")
+        root.title("RelayProof 0.4.2   /   多模型协作")
         root.geometry(f"{min(1180, root.winfo_screenwidth()-40)}x{min(810, root.winfo_screenheight()-90)}")
         root.minsize(960, 620)
         root.configure(bg=BG)
@@ -164,7 +164,8 @@ class Desktop:
         self.button(line, "跨平台协作", lambda: self.preset(True), GREEN).pack(side="left")
         self.button(line, "仅 OpenAI", lambda: self.preset(False)).pack(side="left", padx=5)
         self.connections_label = tk.StringVar()
-        self.label(line, self.connections_label, 9, MUTED).pack(side="right")
+        self.button(line, "三平台 · 阿里云复审", lambda: self.preset(True, aliyun=True)).pack(side="left")
+        self.label(left, self.connections_label, 9, GREEN).pack(anchor="w")
         self.label(left, "角色          平台                        模型 ID · 支持输入筛选", 9, MUTED).pack(anchor="w")
         for role in PROMPTS:
             line = self.row(left)
@@ -215,7 +216,7 @@ class Desktop:
         self.log.configure(state="disabled")
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.after(100, self.poll)
-        for provider in ("openai", "sta1n"):
+        for provider in ("openai", "sta1n", "aliyun"):
             if os.name == "nt" and not os.getenv(ENDPOINTS[provider][1]):
                 try:
                     value = store_key(provider)
@@ -229,19 +230,19 @@ class Desktop:
         if getattr(sys, "frozen", False):
             bundle = Path(sys.executable).with_name("RelayProof.rpk")
             if bundle.is_file() and not bundle.is_symlink():
-                if all(os.getenv(ENDPOINTS[k][1]) for k in ("openai", "sta1n")):
-                    self.preset(True)
+                if all(os.getenv(ENDPOINTS[k][1]) for k in ("openai", "sta1n", "aliyun")):
+                    self.preset(True, aliyun=True)
                 else:
                     root.after_idle(lambda: self.unlock(bundle))
 
     def key_status(self):
-        ready = [label for label, provider in (("OpenAI", "openai"), ("STA1N", "sta1n"))
+        ready = [label for label, provider in (("OpenAI", "openai"), ("STA1N", "sta1n"), ("阿里云", "aliyun"))
                  if os.getenv(ENDPOINTS[provider][1])]
         self.connections_label.set("已载入 " + " / ".join(ready) if ready else "尚未载入密钥")
 
     def unlock(self, path):
         from .profile import open_bundle
-        code = simpledialog.askstring("私人配置", "输入解锁码载入 OpenAI 和 STA1N，仅本次使用。\n取消可使用普通模式。", show="*", parent=self.root)
+        code = simpledialog.askstring("私人配置", "输入解锁码载入私人配置，仅本次使用。\n取消可使用普通模式。", show="*", parent=self.root)
         if not code:
             return
         try:
@@ -253,18 +254,20 @@ class Desktop:
         for provider, value in keys.items():
             activate(provider, value)
         self.key_status()
-        self.preset(True)
+        self.preset(True, aliyun="aliyun" in keys)
 
-    def preset(self, mixed):
+    def preset(self, mixed, aliyun=False):
         if self.running:
             return
         for role, (site, model, price) in self.rows.items():
             label, name = TEAM[role] if mixed else ("OpenAI API", "")
+            if aliyun and role == "Review":
+                label, name = "阿里云", "kimi-k3.1-pro"
             site.set(label)
             model.configure(values=[])
             model.set(name)
             price.set("0" if self.cap.get() == "0" else "")
-        for provider in (("openai", "sta1n") if mixed else ("openai",)):
+        for provider in dict.fromkeys(PROVIDERS[s.get()] for s, _, _ in self.rows.values()):
             if os.getenv(ENDPOINTS[provider][1]):
                 self.load(provider)
         if self.cap.get() != "0" and not self.limits.winfo_manager():

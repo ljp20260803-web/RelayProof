@@ -126,7 +126,8 @@ def open_bundle(data, code):
             raise ValueError
         plain = AESGCM(key).decrypt(data[4:16], data[16:], data[:4])
         values = json.loads(plain)
-        if not isinstance(values, dict) or set(values) != {"openai", "sta1n"}:
+        if not isinstance(values, dict) or set(values) not in ({"openai", "sta1n"},
+                                                                 {"openai", "sta1n", "aliyun"}):
             raise ValueError
         for value in values.values():
             if (not isinstance(value, str) or not value or not value.isascii()

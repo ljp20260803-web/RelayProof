@@ -17,6 +17,7 @@ ENDPOINTS = {
     "claude": ("https://api.anthropic.com/v1/", "ANTHROPIC_API_KEY"),
     "deepseek": ("https://api.deepseek.com/", "DEEPSEEK_API_KEY"),
     "openai": ("https://api.openai.com/v1/", "OPENAI_API_KEY"),
+    "aliyun": ("https://maas.qianwenaiapi.com/compatible-mode/v1/", "ALIYUN_API_KEY"),
     "sta1n": ("https://sta1n.ai/v1/", "STA1N_API_KEY"),
 }
 
