@@ -1,56 +1,80 @@
-"""A local timeline that can be opened while the run is in progress."""
-
+"""Standalone run dashboard, updated by atomic replacement. No server or CDNs."""
 import html
 import os
 import re
 import tempfile
+import time
 from pathlib import Path
 
 
 def public(text):
-    text = re.sub(r"(?i)\b(?:sk-|ghp_|github_pat_|glpat-)[\w.-]+|Bearer\s+\S+", "[redacted]", text)
-    text = re.sub(r"(?i)(password|secret|api[_-]?key|token)\s*[:=]\s*.*", r"\1=[redacted]", text)
+    text = re.sub(r"(?i)\b(?:sk-|ghp_|github_pat_|glpat-|AIza)[\w.-]+|Bearer\s+\S+", "[redacted]", text)
+    text = re.sub(r"""(?i)(password|secret|api[_-]?key|token)["']?\s*[:=]\s*.*""", r"\1=[redacted]", text)
     return re.sub(r"[\x00-\x09\x0b-\x1f\x7f]", "", text)
 
 
-STYLE = """
-*{box-sizing:border-box}
-body{margin:0 auto;padding:40px 6%;max-width:980px;background:#101721;color:#ebf1fa;
-font:16px/1.6 'Segoe UI',sans-serif;overflow-wrap:anywhere}
-header,summary{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-header{border-bottom:1px solid #354354;padding-bottom:20px;justify-content:space-between}
-strong{font-size:22px;letter-spacing:-.6px}
-small{color:#a7bacd;font-size:14px}
-h1{font-size:clamp(22px,4vw,32px);line-height:1.35;margin:26px 0}
-details{border-left:3px solid #53667c;padding:16px 21px;margin:12px 0;background:#1a2534}
-summary{cursor:pointer;list-style:none}summary:before{content:'+'}details[open] summary:before{content:'−'}
-summary b{font-size:18px}summary span{margin-left:auto}
-p{white-space:pre-wrap;margin:12px 0 0;color:#d6e0ee}
-.pass,.done{color:#6edfc0;border-color:currentColor}
-.running{color:#a2c6ff;border-color:currentColor}
-.stopped{color:#ffb088;border-color:currentColor}
-footer{padding:16px 0;font-weight:600}
-"""
+ROLES = ("Plan", "Refine", "Execute", "Verify", "Review")
+ZH = dict(zip(ROLES, ("规划", "方案复核", "执行", "本地验证", "独立检查")))
+ZH.update({"Done": "已完成", "Running": "运行中", "Waiting": "等待中", "Stopped": "已停止",
+           "Skipped": "已跳过", "PASS": "通过", "Local": "本机", "scripted": "预设示例"})
 
 
 class Report:
-    def __init__(self, path: Path, task: str, demo=False):
-        self.path = path
-        self.task = public(task)
-        self.mode = "Offline demo · scripted roles" if demo else "Codex CLI"
-        self.steps = []
+    def __init__(self, path: Path, task: str, demo=False, zh=False):
+        self.path, self.task, self.zh = path, public(task), zh
+        self.mode = self.tr("Offline demo · scripted roles", "离线演示 · 预设发言") if demo else "Codex CLI"
+        self.steps = {}
+        self.models = {r: "scripted" for r in ROLES} if demo else {}
+        self.models["Verify"] = "Local"
         self.status = "Running"
         self.message = ""
-        print(f"RelayProof  /  {self.mode}\n{self.task}", flush=True)
+        self.started = time.monotonic()
+        self.current = None
+        print(f"RelayProof  /  {self.task}", flush=True)
+
+    def tr(self, en, zh=None):
+        return (zh or ZH.get(en, en)) if self.zh else en
+
+    def configure(self, models, selected):
+        self.models.update({role: public(model) for role, model in models.items()})
+        if selected:
+            self.mode = self.tr("Selected files", "指定文件模式")
+
+    def tick(self):
+        now = time.monotonic()
+        if self.current:
+            step = self.steps[self.current]
+            step["elapsed"] = now - step["start"]
+        return now
 
     def start(self, role, model):
-        self.steps.append((role, public(model), []))
+        now = self.tick()
+        self.current = role
+        self.models[role] = public(model)
+        self.steps[role] = dict(start=now, elapsed=0, notes=[], parents=[], tokens=None, returned=None)
         print(f"\n{role}  /  {public(model)}", flush=True)
         self.save()
 
+    def inherits(self, parents):
+        self.steps[self.current]["parents"] = parents
+        self.save()
+
+    def metrics(self, returned, usage):
+        step = self.steps[self.current]
+        if isinstance(returned, str):
+            step["returned"] = public(returned)
+        if isinstance(usage, dict):
+            a = usage.get("input_tokens", usage.get("prompt_tokens"))
+            b = usage.get("output_tokens", usage.get("completion_tokens"))
+            if isinstance(a, int) and isinstance(b, int):
+                step["tokens"] = (a, b)
+
+    def has_reply(self):
+        return bool(self.steps[self.current]["notes"])
+
     def note(self, message):
         text = public(message)
-        self.steps[-1][2].append(text)
+        self.steps[self.current]["notes"].append(text)
         print(text, flush=True)
         self.save()
 
@@ -61,25 +85,92 @@ class Report:
         self.save()
 
     def save(self):
-        refresh = '<meta http-equiv="refresh" content="3">' if self.status == "Running" else ""
-        escape = html.escape
-        blocks = []
-        for i, (role, model, notes) in enumerate(self.steps):
-            state = self.status if i == len(self.steps) - 1 else "Done"
-            body = "".join(f"<p>{escape(note)}</p>" for note in notes)
-            blocks.append(
-                f'<details open class="{state.lower()}"><summary><b>{escape(role)}</b>'
-                f'<small>{escape(model)}</small><span>{state}</span></summary>{body}</details>'
-            )
-        page = f"""<!doctype html><html lang="en"><meta charset="utf-8">{refresh}
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RelayProof · {self.status}</title><style>{STYLE}</style>
-<header><strong>RelayProof</strong><small>{self.mode}</small></header>
-<h1>{escape(self.task)}</h1>{''.join(blocks)}
-<footer class="{self.status.lower()}">{self.status} · {escape(self.message)}</footer></html>"""
+        now = self.tick()
+        page = self.render(now)
         with tempfile.NamedTemporaryFile(dir=self.path.parent, delete=False) as tmp:
             tmp.write(page.encode("utf-8"))
         try:
             os.replace(tmp.name, self.path)
         finally:
             Path(tmp.name).unlink(missing_ok=True)
+
+    def render(self, now):
+        esc, tr = html.escape, self.tr
+        active = self.status == "Running"
+        refresh = '<meta http-equiv="refresh" content="3">' if active else ""
+        steps, cards = [], []
+        counts = [s["tokens"] for s in self.steps.values() if s["tokens"]]
+        tokens = f"{sum(sum(pair) for pair in counts):,}" if counts else "—"
+        for index, role in enumerate(ROLES, 1):
+            model = self.models.get(role, "—")
+            label = tr(role)
+            data = self.steps.get(role)
+            state = (self.status if role == self.current else "Done") if data else (
+                "Waiting" if active else "Skipped")
+            style = state.lower()
+            link = f'href="#{role}"' if data else 'aria-disabled="true"'
+            steps.append(f'<a {link} class="{style}"><i>{index:02}</i><span>{label}'
+                         f'<small>{esc(tr(model))}</small></span><em>{tr(state)}</em></a>')
+            if not data:
+                continue
+            meta = []
+            if data["parents"]:
+                meta.append(tr("Received", "已接收") + " · " + " / ".join(map(tr, data["parents"])))
+            if data["returned"]:
+                meta.append(tr("API model", "接口返回") + " · " + esc(data["returned"]))
+            if data["tokens"]:
+                a, b = data["tokens"]
+                meta.append(f"↑ {a:,}  ↓ {b:,} tokens")
+            notes = "".join(f'<pre>{esc(note)}</pre>' for note in data["notes"])
+            if not notes:
+                text = tr("Waiting for a public reply…", "正在等待公开回复…")
+                if role == "Verify":
+                    text = tr("Running the local check…", "正在运行本地检查…")
+                notes = f'<p>{text}</p>'
+            elapsed = f'{data["elapsed"]:.1f}s' if state != "Running" else "•••"
+            cards.append(f'<article class="{style}" id="{role}"><header><b>{index:02}　{label}</b>'
+                         f'<code>{esc(tr(model))}</code><time>{elapsed}</time>'
+                         f'<em>{tr(state)}</em></header><small>{"　·　".join(meta)}</small>{notes}</article>')
+        message = self.message
+        if self.status == "PASS":
+            message = tr(message, "改动通过本地验证，检查者已给出通过依据")
+        elif active:
+            message = tr("Updates every 3s", "每 3 秒自动更新")
+        tone = self.status.lower()
+        lang = "zh-CN" if self.zh else "en"
+        return f"""<!doctype html><html lang="{lang}"><head><meta charset="utf-8">{refresh}
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RelayProof · {tr(self.status)}</title><style>{STYLE}</style></head><body>
+<nav><strong><u>↗</u> RelayProof</strong><small>{esc(self.mode)}</small>
+<span class="{tone}"><em>{tr(self.status)}</em></span></nav>
+<main><aside><h2>{tr("Run stages", "协作流程")}</h2>{''.join(steps)}
+<div class="totals"><small>{tr("Reported tokens", "已报告的 Token 用量")} · {len(counts)}/4</small>
+<strong>{tokens}</strong><small>{tr("Requested model IDs shown. Local report only.", "显示请求的模型 ID · 报告仅保存在本地")}</small></div></aside>
+<section><h2>{tr("Task", "本次任务")}</h2><h1>{esc(self.task)}</h1>
+<div class="notice {tone}"><em>{tr(self.status)}</em><span>{esc(message)}</span>
+<time>{now-self.started:.1f}s</time></div>
+<h2>{tr("Public handoffs & checks", "公开发言与验证记录")}</h2>{''.join(cards)}</section></main></body></html>"""
+
+
+STYLE = """
+*{box-sizing:border-box}body{margin:0;background:#f5f6fa;color:#162542;font:15px/1.6 system-ui,'Microsoft YaHei',sans-serif;overflow-wrap:anywhere}
+nav,header,a,.notice,strong{display:flex;align-items:center;gap:12px}nav{background:#122341;color:white;padding:18px max(4%,(100% - 1180px)/2);gap:20px}
+nav small{color:#c7d5ed}nav span,time{margin-left:auto}strong{font-size:22px;letter-spacing:-.7px}u{display:grid;place-items:center;width:32px;height:32px;background:#5ae5bd;color:#102946;border-radius:10px;text-decoration:none}
+main{max-width:1230px;margin:auto;padding:36px 24px;display:grid;grid-template-columns:286px minmax(0,1fr);gap:40px}
+aside{align-self:start;position:sticky;top:22px}h2{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#61718b;margin:0 0 14px}
+a{padding:14px 12px;border-radius:12px;color:inherit;text-decoration:none;margin:4px 0;line-height:1.45}
+a[href]:hover,a.running{background:white;box-shadow:0 2px 10px #23334f0e}a span{font-weight:650;flex:1;min-width:0}
+i{border:1px solid #d9dfeb;background:white;font:600 12px monospace;border-radius:50%;padding:9px;color:var(--ink)}
+small,time{display:block;font-size:13px;color:#5c6c85;font-weight:400}time{white-space:nowrap;font-variant-numeric:tabular-nums}
+.totals{border-top:1px solid #dce2ee;padding:20px 10px;margin-top:15px}.totals strong{font-size:28px;margin:3px 0 8px}
+h1{font-size:clamp(21px,2.1vw,30px);letter-spacing:-.03em;line-height:1.4;margin:0 0 20px;white-space:pre-wrap}
+.notice{background:var(--bg);padding:13px 16px;border-left:3px solid var(--ink);border-radius:8px;margin-bottom:30px;color:var(--ink)}
+.done,.pass{--ink:#08644f;--bg:#dcf6ed}.stopped{--ink:#a62b19;--bg:#ffe9e2}.running{--ink:#294bc2;--bg:#e4ecff}
+.waiting,.skipped{--ink:#677388;--bg:#e9edf4}em{font:650 12px/1.6 system-ui;color:var(--ink);background:var(--bg);padding:4px 10px;border-radius:14px;white-space:nowrap}
+.notice em{padding:0}article{background:white;border:1px solid #dee4ee;box-shadow:0 3px 8px #1a284107;border-radius:16px;padding:22px 24px;margin-bottom:14px;scroll-margin:12px}
+header{flex-wrap:wrap}header b{font-size:17px}code{font-size:13px;color:#455778}article small:not(:empty){margin-top:11px}
+pre{white-space:pre-wrap;font:inherit;margin:14px 0 0;padding-top:13px;border-top:1px solid #edf0f5;color:#30415c}
+pre+pre{font:13px/1.7 monospace}article.running,article.stopped{border-color:var(--ink)}
+@media(max-width:840px){main{display:block;padding:20px 14px}aside{position:static;margin-bottom:22px}a{padding:6px 8px}a small{display:inline;margin-left:8px;font-size:11px}.totals{display:flex;align-items:center;gap:10px;padding:6px 0;margin-top:5px;flex-wrap:wrap}.totals strong{font-size:17px;margin:0}nav{gap:10px;flex-wrap:wrap}nav small{order:3;width:100%}article{padding:16px}header{gap:7px}header b{width:100%}}
+"""

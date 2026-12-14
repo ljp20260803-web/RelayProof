@@ -4,10 +4,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import webbrowser
+
 from pathlib import Path
 
+from .exchange import ENDPOINTS, Exchange, route
 from .report import Report
-from .workflow import PROMPTS, run
+from .workflow import Halt, PROMPTS, run
 
 
 def demo(report, fail=False):
@@ -51,8 +54,13 @@ def main(argv=None):
     sample = modes.add_parser("demo", help="Run a temporary offline Git example")
     sample.add_argument("--fail", action="store_true", help="Deliberately fail the check")
     live = modes.add_parser("run", help="Allow the executor to edit the current Git project")
+    for mode in (sample, live):
+        mode.add_argument("--open", action="store_true", help="Open the local dashboard")
+        mode.add_argument("--zh", action="store_true", help="Chinese dashboard labels")
     live.add_argument("task")
-    live.add_argument("--model", required=True, help="Base Codex model ID")
+    live.add_argument("--file", action="append", help="Select a tracked UTF-8 file for one literal edit. Repeat for context.")
+    live.add_argument("--team", action="store_true", help="Require at least two distinct requested model IDs")
+    live.add_argument("--model", required=True, help="Base model, e.g. codex:ID or gemini:ID with --file")
     for role in PROMPTS:
         live.add_argument(f"--{role.lower()}-model", help=f"Override the {role} model")
     live.add_argument("--apply", required=True, action="store_true",
@@ -66,7 +74,23 @@ def main(argv=None):
     if not is_demo:
         if not args.verify or not args.task.strip():
             parser.error("Supply a task and end with --verify PROGRAM [ARG ...].")
-        if not shutil.which("codex"):
+        models = {role: getattr(args, role.lower() + "_model") or args.model for role in PROMPTS}
+        try:
+            routes = [route(model) for model in models.values()]
+        except Halt as exc:
+            parser.error(str(exc))
+        if any(not name.strip() or name.startswith("-") for _, name in routes):
+            parser.error("Supply valid model IDs.")
+        if args.team and len({name.casefold() for _, name in routes}) < 2:
+            parser.error("--team requires two distinct model IDs.")
+        providers = {provider for provider, _ in routes}
+        if not args.file and providers != {"codex"}:
+            parser.error("API models require --file. Selected content goes to all roles.")
+        for provider in providers - {"codex"}:
+            key = ENDPOINTS[provider][1]
+            if not os.environ.get(key):
+                parser.error(f"Set {key} before starting.")
+        if "codex" in providers and not shutil.which("codex"):
             parser.error("Codex CLI is required for live runs.")
     directory = Path(tempfile.mkdtemp(prefix="relayproof-")).resolve()
     if not is_demo and directory.is_relative_to(root):
@@ -75,8 +99,15 @@ def main(argv=None):
     path = directory / "report.html"
     print(f"Report: {path}", flush=True)
     task = "Fix addition in maths.py" if is_demo else args.task
-    report = Report(path, task, is_demo)
+    report = Report(path, task, is_demo, zh=args.zh)
+    if not is_demo:
+        report.configure(models, bool(args.file))
+    report.save()
+    if args.open:
+        webbrowser.open(path.as_uri())
     if is_demo:
         return demo(report, args.fail)
-    models = {role: getattr(args, role.lower() + "_model") or args.model for role in PROMPTS}
+    if args.file:
+        return run(root, task, models, args.verify, report, Exchange(args.file, report))
+    models = {role: route(model)[1] for role, model in models.items()}
     return run(root, task, models, args.verify, report)

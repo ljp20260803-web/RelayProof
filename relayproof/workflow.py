@@ -63,6 +63,12 @@ PROMPTS = {
 }
 
 
+def child_env():
+    # Do not pass provider credentials to generated code or a CLI child.
+    return {key: value for key, value in os.environ.items()
+            if not key.upper().endswith("_API_KEY")}
+
+
 def codex(root, role, model, packet):
     sandbox = "workspace-write" if role == "Execute" else "read-only"
     prompt = (
@@ -73,7 +79,7 @@ def codex(root, role, model, packet):
     result = subprocess.run(
         ["codex", "exec", "--ephemeral", "--ignore-user-config", "--sandbox", sandbox,
          "--model", model, "-c", "features.multi_agent=false", "-"],
-        input=prompt, cwd=root, encoding="utf-8", errors="replace",
+        input=prompt, cwd=root, env=child_env(), encoding="utf-8", errors="replace",
         capture_output=True, timeout=1200,
     )
     if result.returncode:
@@ -121,10 +127,12 @@ def _stages(root, task, models, verify, report, ask):
         raise Halt("Start with a clean checkout, including untracked files.")
     for role in PROMPTS:
         report.start(role, models[role])
+        report.inherits(list(packet["handoffs"]))
         answer = ask(root, role, models[role], packet).strip()
         if not answer:
             raise Halt(f"{role} produced no public reply.")
-        report.note(answer)
+        if not report.has_reply():
+            report.note(answer)
         if answer.splitlines()[0].strip() == "BLOCKED":
             raise Halt(f"{role} reported a blocker.")
         packet["handoffs"][role] = answer
@@ -139,9 +147,9 @@ def _stages(root, task, models, verify, report, ask):
             changed = current
             report.note("Changed: " + ", ".join(changed.files))
             report.note("SHA-256 " + changed.digest)
-            report.note("Running the configured check locally…")
+            report.start("Verify", "Local")
             result = subprocess.run(
-                verify, cwd=root, stdin=subprocess.DEVNULL,
+                verify, cwd=root, env=child_env(), stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, timeout=600,
             )
             report.note(f"Verification exit {result.returncode}")
@@ -154,6 +162,8 @@ def _stages(root, task, models, verify, report, ask):
             if current != changed:
                 raise Halt("The reviewed files differ from the tested files.")
             verdict, _, evidence = answer.partition("\n")
+            if verdict.strip() == "REJECT":
+                raise Halt("Review rejected the change. See the reviewer response.")
             if verdict.strip() != "PASS" or not evidence.strip():
                 raise Halt("Review did not provide PASS with evidence.")
     report.finish(True, "Verified changes and independent review")
