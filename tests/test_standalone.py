@@ -62,6 +62,10 @@ class StandaloneTests(unittest.TestCase):
         def pack(data):
             return b"RP01" + nonce + AESGCM(key).encrypt(nonce, json.dumps(data).encode(), b"RP01")
 
+        triple = dict(values, aliyun="third")
+        self.assertEqual(open_bundle(pack(triple), code), triple)
+        with self.assertRaises(Halt):
+            open_bundle(pack(dict(values, aliyun="")), code)
         blob = pack(values)
         self.assertEqual(open_bundle(blob, code), values)
         for sample, password in [(blob, "wrong"), (blob[:-1], code), (blob, "A"*43),
