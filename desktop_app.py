@@ -27,6 +27,9 @@ def smoke():
         assert app.task.get("1.0", "end-1c").splitlines() == ["first", "second"]
         app.toggle_budget()
         app.toggle_budget()
+        app.preset(True, aliyun=True)
+        assert app.rows["Review"][0].get() == "阿里云"
+        assert app.rows["Review"][1].get() == "kimi-k3.1-pro"
         app.preset(False)
         result = [1]
 

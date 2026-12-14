@@ -1,4 +1,6 @@
-### 0.4.1 · 跨平台协作
+### 0.4.2 · 跨平台协作
+
+新增阿里云千问 Token Plan 中国站连接，可用三平台预设将独立复审分配给 Kimi。下方实测使用 OpenAI 和 STA1N，未请求阿里云推理。
 
 连接 OpenAI 与 STA1N 后可一键分配角色。支持多行任务、折叠预算和独立验证状态。下方 three-models.html 提供本次公开示例的四次真实回复与本地验证结果。预估数值为请求配额，非实际费用。
 
@@ -14,4 +16,4 @@ Use **离线体验** for a local scripted demo. Use **API 连接** to add your o
 
 Select only files you can share with all providers. The built-in check parses Python, JSON and TOML without executing them. A custom verification command runs with local permissions and needs its own tools. Use trusted, isolated projects. User-supplied estimates cannot cap the provider's actual bill.
 
-[中文指南](https://github.com/ljp20260803-web/RelayProof/blob/v0.4.1/README.zh-CN.md) · [English](https://github.com/ljp20260803-web/RelayProof/blob/v0.4.1/README.md)
+[中文指南](https://github.com/ljp20260803-web/RelayProof/blob/v0.4.2/README.zh-CN.md) · [English](https://github.com/ljp20260803-web/RelayProof/blob/v0.4.2/README.md)

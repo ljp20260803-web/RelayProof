@@ -6,19 +6,21 @@ RelayProof 把一次代码修改分成规划、润色、执行、检查四步。
 
 [![跨平台测试](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml/badge.svg)](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml)
 
-## Windows 和 Linux 独立版 · 0.4.1
+## Windows 和 Linux 独立版 · 0.4.2
 
-[Windows x64](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.4.1/RelayProof-Windows-x64.exe) · [Linux x86-64](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.4.1/RelayProof-Linux-x86_64.tar.gz) · [校验值](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.4.1/SHA256SUMS.txt)
+[Windows x64](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.4.2/RelayProof-Windows-x64.exe) · [Linux x86-64](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.4.2/RelayProof-Linux-x86_64.tar.gz) · [校验值](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.4.2/SHA256SUMS.txt)
 
 Windows 直接运行 EXE，当前版本未签名。Linux 解压后在图形桌面运行 `./RelayProof`。Linux 包在 Ubuntu 22.04 构建，面向兼容的 glibc 环境，需 X11 或 XWayland。两个桌面包均内置 Python、Tk 与证书。使用普通文件夹及内置检查时无需安装 Codex、Git 或额外的 Python。
 
 ### 一键选择跨平台组合
 
+**三平台 · 阿里云复审** 另接入阿里云千问 Token Plan 中国站（环境变量 ALIYUN_API_KEY，前缀 aliyun:），由 Kimi K3.1 Pro 进行最后复审。请使用该服务的专用密钥。可为任一角色独立切换阿里云模型。
+
 配置 OpenAI 与 STA1N 后，点 **跨平台协作** 可填入四个角色。点 **仅 OpenAI** 可切回单一平台。右侧用不同颜色区分模型发言、实际改动和本机验证，顶部单独显示退出码。展开 **预算与估价** 可设置按次预估及 Token 上限。估价为 0 仍可能收费。开启 Token 限制后，接口用量缺失或输出为零会阻止后续请求。
 
-[下载本次实测报告](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.4.1/three-models.html) · [仓库副本](examples/three-models.html)。STA1N Gemini 4 Carbon High 提出计划，Claude Sonnet 5.5 指出手算不能充当实测，官方 GPT-4.1 mini 返回修改，程序写入文件并跑完 7 项断言，官方 GPT-4o mini 给出通过结论。报告保留各模型原话，包括不准确的陈述。每次请求按 1 个配额单位记录，不能推算账单。网关返回的 Gemini 名称省略了 High，Claude 输出用量为零。
+[下载本次实测报告](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.4.2/three-models.html) · [仓库副本](examples/three-models.html)。STA1N Gemini 4 Carbon High 提出计划，Claude Sonnet 5.5 指出手算不能充当实测，官方 GPT-4.1 mini 返回修改，程序写入文件并跑完 7 项断言，官方 GPT-4o mini 给出通过结论。报告保留各模型原话，包括不准确的陈述。每次请求按 1 个配额单位记录，不能推算账单。网关返回的 Gemini 名称省略了 High，Claude 输出用量为零。
 
-个人配置可使用与程序同目录的加密文件 `RelayProof.rpk`。已有两把密钥时优先使用现有值，否则启动时输入独立解锁码，仅在本次进程载入。请将配置与解锁码分开保管，切勿分享。公开包不含个人配置。
+个人配置可使用与程序同目录的加密文件 `RelayProof.rpk`。已有三把密钥时优先使用现有值，否则启动时输入独立解锁码，仅在本次进程载入。请将配置与解锁码分开保管，切勿分享。公开包不含个人配置。
 
 ### 第一次使用
 
