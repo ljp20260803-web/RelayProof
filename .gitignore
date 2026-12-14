@@ -7,3 +7,6 @@ dist/
 .env
 .env.*
 *.log
+
+*.rpk
+*.dpapi

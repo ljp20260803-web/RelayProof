@@ -19,6 +19,15 @@ def smoke():
         os.environ.update(PATH="", LOCALAPPDATA=tmp, XDG_STATE_HOME=tmp)
         root = tk.Tk()
         app = Desktop(root)
+        app.preset(True)
+        assert [s.get() for s, _, _ in app.rows.values()] == ["STA1N"] * 2 + ["OpenAI API"] * 2
+        assert "gemini" in app.rows["Plan"][1].get() and "claude" in app.rows["Refine"][1].get()
+        assert app.proof.get() == "无本地实测"
+        app.task.insert("1.0", "first\nsecond")
+        assert app.task.get("1.0", "end-1c").splitlines() == ["first", "second"]
+        app.toggle_budget()
+        app.toggle_budget()
+        app.preset(False)
         result = [1]
 
         def check():
@@ -27,6 +36,8 @@ def smoke():
                 return
             if (app.status.get() == "通过" and app.path is not None and app.path.is_file()
                     and "Verification exit 0" in app.log.get("1.0", "end")
+                    and "退出码 0" in app.proof.get()
+                    and all(app.log.tag_ranges(tag) for tag in ("proof", "model", "change"))
                     and all(s.get() == "OpenAI API" for s, _, _ in app.rows.values())):
                 result[0] = 0
             root.destroy()
