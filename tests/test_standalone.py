@@ -1,0 +1,137 @@
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from relayproof.exchange import Exchange, chat
+from relayproof.folder import Folder, example, read_files, syntax_check
+from relayproof.profile import activate, previous, remember, store_key
+from relayproof.report import Report
+from relayproof.workflow import Halt, PROMPTS, run
+
+
+class StandaloneTests(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.base = Path(t.name).resolve()
+        self.root = self.base / "project"
+        self.root.mkdir()
+        self.path = self.root / "code.py"
+        self.path.write_bytes(b"x = 0\n")
+        self.names = ["code.py"]
+        self.models = {role: "openai:fixture" for role in PROMPTS}
+        self.output = self.base / "report.html"
+        self.quiet = contextlib.redirect_stdout(io.StringIO())
+        self.quiet.__enter__()
+        self.addCleanup(self.quiet.__exit__, None, None, None)
+        self.report = Report(self.output, "task")
+
+    def test_scope(self):
+        for path in ["../code.py", str(self.path), ".git/config", ".env", ".env.dev", "./code.py"]:
+            with self.assertRaises(Halt):
+                read_files(self.root, [path])
+
+    def test_plain_folder_lock(self):
+        f = Folder(self.root, self.names)
+        with f.lock(), self.assertRaises(Halt):
+            with f.lock():
+                self.fail("duplicate lock")
+        with f.lock():
+            self.assertFalse(f.snapshot(self.root).files)
+
+    def test_snapshot_drift(self):
+        f = Folder(self.root, self.names)
+        self.path.write_bytes(b"x = 1\n")
+        self.assertEqual(f.snapshot(self.root).files, ("code.py",))
+
+    def test_syntax_check_does_not_import(self):
+        self.path.write_bytes(b"raise RuntimeError()")
+        self.assertEqual(syntax_check(self.root, self.names), 0)
+        self.path.write_bytes(b"if (")
+        self.assertEqual(syntax_check(self.root, self.names), 1)
+
+    @patch.dict(os.environ, {"OPENAI_API_KEY": "fixture"})
+    @patch("relayproof.exchange.urllib.request.build_opener")
+    def test_responses(self, build):
+        res = build.return_value.open.return_value.__enter__.return_value
+        res.read.return_value = json.dumps({"status": "completed", "model": "actual",
+            "output": [{"type": "reasoning"}, {"type": "message", "content": [
+                {"type": "output_text", "text": "public"}]}]})
+        self.assertEqual(chat("openai", "fixture", "question"), ("public", "actual", None))
+        request = build.return_value.open.call_args.args[0]
+        self.assertEqual(request.full_url, "https://api.openai.com/v1/responses")
+        self.assertIs(json.loads(request.data)["store"], False)
+
+    @patch.dict(os.environ, {"OPENAI_API_KEY": "fixture"})
+    @patch("relayproof.exchange.urllib.request.build_opener")
+    def test_responses_partial(self, build):
+        res = build.return_value.open.return_value.__enter__.return_value
+        res.read.return_value = '{"status":"incomplete"}'
+        with self.assertRaises(Halt):
+            chat("openai", "fixture", "question")
+        self.assertEqual(build.return_value.open.call_count, 1)
+
+    @patch.dict(os.environ, {"PATH": ""})
+    @patch("relayproof.exchange.chat")
+    def test_without_codex_or_git(self, ask):
+        ask.side_effect = [(s, "actual", {}) for s in ["plan", "agree",
+                           '{"file":"code.py","old":"x = 0","new":"x = 1"}', "PASS\nx = 1"]]
+        agent = Exchange(self.names, self.report, folder=True, memory="previous evidence")
+        with patch("relayproof.workflow.git", side_effect=AssertionError):
+            code = run(self.root, "change", self.models, [sys.executable, "-B", "-c", "import code; assert code.x==1"],
+                       self.report, agent, selected=self.names)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.path.read_bytes(), b"x = 1\n")
+        self.assertIn("previous evidence", ask.call_args.args[-1])
+
+    @patch.dict(os.environ, {"PATH": ""})
+    def test_no_external_demo(self):
+        for failure in (False, True):
+            self.assertEqual(example(Report(self.output, "red"), failure), int(failure))
+
+    @patch.dict(os.environ, {}, clear=False)
+    def test_empty_keys(self):
+        with self.assertRaises(Halt):
+            activate("openai", "bad key")
+
+    def test_history_scoped(self):
+        with patch("relayproof.profile.history_dir", return_value=self.base):
+            self.report.path = self.root / "report.html"
+            self.report.start("Plan", "fixture")
+            self.report.note("hello api_key=PRIVATE")
+            remember(self.report, self.root)
+            _, value = previous(self.root)
+            self.assertIn("hello", value)
+            self.assertNotIn("PRIVATE", value)
+            with self.assertRaises(Halt):
+                previous(self.base)
+
+    @unittest.skipUnless(os.name == "nt", "DPAPI")
+    def test_windows_protected_key(self):
+        with patch("relayproof.profile.home", return_value=self.base):
+            store_key("openai", "test-fixture-only")
+            self.assertNotIn(b"test-fixture-only", (self.base / "openai.dpapi").read_bytes())
+            self.assertEqual(store_key("openai"), "test-fixture-only")
+            store_key("openai", "")
+            self.assertEqual(store_key("openai"), "")
+
+    def test_multiple_edits_preflight(self):
+        from relayproof.exchange import apply_edit
+        second = self.root / "second.py"
+        second.write_bytes(b"value = 0\n")
+        originals = read_files(self.root, ["code.py", "second.py"])
+        edits = [{"file": "code.py", "old": "0", "new": "7"},
+                 {"file": "second.py", "old": "missing", "new": "7"}]
+        with self.assertRaises(Halt):
+            apply_edit(self.root, originals, json.dumps({"edits": edits}), folder=True)
+        self.assertEqual(read_files(self.root, originals), originals)
+        edits[1]["old"] = "0"
+        apply_edit(self.root, originals, json.dumps({"edits": edits}), folder=True)
+        self.assertEqual(second.read_bytes(), b"value = 7\n")
+        self.assertEqual(self.path.read_bytes(), b"x = 7\n")
