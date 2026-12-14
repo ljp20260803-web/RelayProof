@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from .report import Report
+from .report import Report, stage, positions
 
 
 class Halt(Exception):
@@ -133,22 +133,43 @@ def _stages(root, task, models, verify, report, ask, inspect=snapshot):
     initial = inspect(root)
     if initial.files:
         raise Halt("Start with a clean checkout, including untracked files.")
-    for role in PROMPTS:
-        report.start(role, models[role])
-        report.inherits(list(packet["handoffs"]))
-        answer = ask(root, role, models[role], packet).strip()
+    slots = [key for key in positions(models) if key != "Verify"]
+    if any(key not in models for key in slots) or len(slots) != len(models):
+        raise Halt("Invalid team configuration.")
+    report.configure(models, False)
+    final_editor = next(k for k in reversed(slots) if stage(k) == "Execute")
+    rejected = []
+    for slot in slots:
+        role = stage(slot)
+        report.start(slot, models[slot])
+        context = packet
+        if len(slots) > len(PROMPTS):
+            context = dict(packet, current_slot=slot, final_editor=final_editor)
+        if getattr(ask, "compact", False) is True:
+            recent = [] if role == "Review" else list(packet["handoffs"].items())[-4:]
+            limit = 1200 // max(1, len(recent))
+            short = {k: text if len(text) <= limit else text[:limit//2-1] + "…" + text[-limit//2:]
+                     for k, text in recent}
+            context = dict(context, handoffs=short)
+        report.inherits(list(context["handoffs"]))
+        answer = ask(root, slot, models[slot], context).strip()
         if not answer:
-            raise Halt(f"{role} produced no public reply.")
+            raise Halt(f"{slot} produced no public reply.")
         if not report.has_reply():
             report.note(answer)
         if answer.splitlines()[0].strip() == "BLOCKED":
-            raise Halt(f"{role} reported a blocker.")
-        packet["handoffs"][role] = answer
+            raise Halt(f"{slot} reported a blocker.")
+        if role != "Review":
+            packet["handoffs"][slot] = answer
         current = inspect(root)
         if current.head != initial.head:
             raise Halt("HEAD moved during the run.")
         if role in ("Plan", "Refine") and current != initial:
             raise Halt("The checkout changed during a read-only stage.")
+        if role == "Execute" and slot != final_editor:
+            if current != initial:
+                raise Halt("Checkout changed before the final executor.")
+            continue
         if role == "Execute":
             if not current.files:
                 raise Halt("No visible edits. Review skipped.")
@@ -178,8 +199,10 @@ def _stages(root, task, models, verify, report, ask, inspect=snapshot):
                 raise Halt("The reviewed files differ from the tested files.")
             verdict, _, evidence = answer.partition("\n")
             if verdict.strip() == "REJECT":
-                raise Halt("Review rejected the change. See the reviewer response.")
-            if verdict.strip() != "PASS" or not evidence.strip():
+                rejected.append(slot)
+            elif verdict.strip() != "PASS" or not evidence.strip():
                 raise Halt("Review did not provide PASS with evidence.")
+    if rejected:
+        raise Halt("Review rejected the change. See the reviewer response. " + ", ".join(rejected))
     report.finish(True, "Verified changes and independent review")
     return 0

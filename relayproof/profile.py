@@ -136,3 +136,66 @@ def open_bundle(data, code):
         return values
     except (ValueError, InvalidTag, RecursionError):
         raise Halt("解锁码不正确或配置已损坏") from None
+
+
+def task_index():
+    """Local labels and directories only, never open a chat transcript."""
+    import sqlite3
+    from contextlib import closing
+
+    entries = []
+    base = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    labels = {}
+    try:
+        with (base / "session_index.jsonl").open(encoding="utf8", errors="replace") as stream:
+            for line in stream:
+                try:
+                    item = json.loads(line)
+                    if isinstance(item["thread_name"], str) and item["thread_name"].strip():
+                        labels[item["id"]] = item["thread_name"].strip()[:200]
+                except (ValueError, KeyError, TypeError):
+                    continue
+    except OSError:
+        pass
+    databases = [p for p in base.glob("state_*.sqlite") if p.stem[6:].isdigit()]
+    for db in sorted(databases, key=lambda p: int(p.stem[6:]), reverse=True):
+        if not db.stem[6:].isdigit():
+            continue
+        try:
+            with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, timeout=.3)) as conn:
+                cols = {row[1] for row in conn.execute("PRAGMA table_info(threads)")}
+                alt = "name" if "name" in cols else "NULL"
+                sql = f"SELECT id, {alt}, title, cwd, updated_at, archived FROM threads ORDER BY updated_at DESC"
+                for key, name, title, folder, when, archived in conn.execute(sql):
+                    indexed = labels.pop(key, None)
+                    names = [t.strip()[:200] for t in (name, indexed, title) if isinstance(t, str) and t.strip()]
+                    if not names:
+                        continue
+                    folder = (folder or "").removeprefix("\\\\?\\")
+                    source = "Codex · 已归档" if archived else "Codex"
+                    aliases = "  ".join(dict.fromkeys(t for t in names[1:] if t != names[0]))
+                    entries.append((int(when), source, names[0], folder, aliases))
+            break
+        except (sqlite3.Error, ValueError, OSError, TypeError):
+            continue
+    entries.extend((0, "Codex", title, "", "") for title in labels.values())
+    for file in history_dir().glob("*/summary.json"):
+        try:
+            data = json.loads(file.read_text("utf8"))
+            title, folder = data["task"], data["project"]
+            if isinstance(title, str) and isinstance(folder, str):
+                entries.append((int(file.stat().st_mtime), "RelayProof", title.strip()[:200], folder, ""))
+        except (ValueError, KeyError, OSError, TypeError):
+            continue
+    return sorted(entries, reverse=True)
+
+
+def save_team(team):
+    write_private(home() / "team.json", json.dumps(team, ensure_ascii=False).encode())
+
+
+def saved_team():
+    try:
+        return json.loads((home() / "team.json").read_text("utf8"))
+    except (OSError, ValueError):
+        return None

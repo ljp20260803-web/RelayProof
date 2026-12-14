@@ -26,16 +26,17 @@ class Budget:
     calls: int = 0
 
     @classmethod
-    def create(cls, cap, rates, limit=0):
-        if len(rates) != 4 or not isinstance(limit, int) or limit < 0:
-            raise Halt("Provide four role estimates and a non-negative token limit.")
-        plan = cls(amount(cap), dict(zip(PROMPTS, map(amount, rates))), limit)
+    def create(cls, cap, rates, limit=0, slots=None):
+        slots = tuple(PROMPTS if slots is None else slots)
+        if not slots or len(set(slots)) != len(slots) or len(rates) != len(slots) or not isinstance(limit, int) or limit < 0:
+            raise Halt("Provide one estimate per call and a non-negative token limit.")
+        plan = cls(amount(cap), dict(zip(slots, map(amount, rates))), limit)
         if sum(plan.rates.values()) > plan.cap:
             raise Halt("Total estimated cost exceeds the run budget. No requests sent.")
         return plan
 
     def reserve(self, role):
-        if self.calls >= 4 or role != tuple(PROMPTS)[self.calls]:
+        if self.calls >= len(self.rates) or role != tuple(self.rates)[self.calls]:
             raise Halt("Duplicate or out-of-order request blocked.")
         if self.spent + self.rates[role] > self.cap:
             raise Halt("Cost limit reached.")
@@ -58,4 +59,4 @@ class Budget:
             raise Halt("Reported tokens exceeded the limit. No further calls.")
 
     def label(self):
-        return f"{self.spent:f} / {self.cap:f}  ·  {self.calls}/4"
+        return f"{self.spent:f} / {self.cap:f}  ·  {self.calls}/{len(self.rates)}"

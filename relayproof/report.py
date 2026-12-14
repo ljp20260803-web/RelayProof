@@ -19,6 +19,20 @@ ZH.update({"Done": "已完成", "Running": "运行中", "Waiting": "等待中", 
            "Skipped": "已跳过", "PASS": "通过", "Local": "本机", "scripted": "预设示例"})
 
 
+def stage(slot):
+    return slot.partition("_")[0]
+
+
+def positions(models):
+    return [slot for role in ROLES
+            for slot in [role, *(k for k in models if k.startswith(role + "_"))]]
+
+
+def role_name(slot):
+    role, _, number = slot.partition("_")
+    return ZH.get(role, role) + (" " + number if number else "")
+
+
 class Report:
     def __init__(self, path: Path, task: str, demo=False, zh=False):
         self.path, self.task, self.zh = path, public(task), zh
@@ -105,9 +119,10 @@ class Report:
         steps, cards = [], []
         counts = [s["tokens"] for s in self.steps.values() if s["tokens"]]
         tokens = f"{sum(sum(pair) for pair in counts):,}" if counts else "—"
-        for index, role in enumerate(ROLES, 1):
+        slots = positions(self.models)
+        for index, role in enumerate(slots, 1):
             model = self.models.get(role, "—")
-            label = tr(role)
+            label = tr(role, role_name(role))
             data = self.steps.get(role)
             state = (self.status if role == self.current else "Done") if data else (
                 "Waiting" if active else "Skipped")
@@ -119,7 +134,7 @@ class Report:
                 continue
             meta = []
             if data["parents"]:
-                meta.append(tr("Received", "已接收") + " · " + " / ".join(map(tr, data["parents"])))
+                meta.append(tr("Received", "已接收") + " · " + " / ".join((tr(k, role_name(k)) for k in data["parents"])))
             if data["returned"]:
                 meta.append(tr("API model", "接口返回") + " · " + esc(data["returned"]))
             if data["tokens"]:
@@ -131,7 +146,7 @@ class Report:
             for i, note in enumerate(data["notes"]):
                 if role == "Verify":
                     origin, kind = tr("Local verification", "本地实测"), "verified"
-                elif role == "Execute" and i > 0:
+                elif stage(role) == "Execute" and i > 0:
                     origin, kind = tr("File change", "文件改动"), "change"
                 else:
                     origin, kind = tr("Model reply", "模型陈述"), "reply"
@@ -161,7 +176,7 @@ class Report:
 <nav><strong><u>↗</u> RelayProof</strong><small>{esc(self.mode)}</small>
 <span class="{tone}"><em>{tr(self.status)}</em></span></nav>
 <main><aside><h2>{tr("Run stages", "协作流程")}</h2>{''.join(steps)}
-<div class="totals"><small>{tr("Reported tokens", "已报告的 Token 用量")} · {len(counts)}/4</small>
+<div class="totals"><small>{tr("Reported tokens", "已报告的 Token 用量")} · {len(counts)}/{len(slots)-1}</small>
 <strong>{tokens}</strong>{cost}<small>{tr("Requested model IDs shown. Local report only.", "显示请求的模型 ID · 报告仅保存在本地")}</small></div></aside>
 <section><h2>{tr("Task", "本次任务")}</h2><h1>{esc(self.task)}</h1>
 <div class="notice {tone}"><em>{tr(self.status)}</em><span>{esc(message)}</span>

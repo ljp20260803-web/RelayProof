@@ -14,10 +14,10 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 from tkinter.scrolledtext import ScrolledText
 
-from .profile import activate, store_key, history_dir, previous, remember
+from .profile import activate, store_key, history_dir, previous, remember, task_index, saved_team, save_team
 from .budget import Budget
 from .exchange import ENDPOINTS, Exchange, NoRedirect, route
-from .report import Report, ZH
+from .report import Report, ZH, role_name, stage, positions, public
 from .workflow import Halt, PROMPTS, child_env, run
 
 PROVIDERS = {"OpenAI API": "openai", "Codex": "codex", "STA1N": "sta1n", "阿里云": "aliyun", "Gemini": "gemini",
@@ -68,7 +68,7 @@ def validate(models, verify, prices, cap, tokens):
         raise Halt("验证命令必须是非空 JSON 字符串数组")
     if not tokens.isdecimal():
         raise Halt("Token 限制需为非负整数")
-    plan = Budget.create(cap, prices, int(tokens))
+    plan = Budget.create(cap, prices, int(tokens), slots=models)
     for model in models.values():
         provider, name = route(model)
         if not name.strip() or name.startswith("-"):
@@ -84,7 +84,7 @@ def validate(models, verify, prices, cap, tokens):
 class Desktop:
     def __init__(self, root):
         self.root = root
-        root.title("RelayProof 0.4.2   /   多模型协作")
+        root.title("RelayProof 0.5.0   /   多模型协作")
         root.geometry(f"{min(1180, root.winfo_screenwidth()-40)}x{min(810, root.winfo_screenheight()-90)}")
         root.minsize(960, 620)
         root.configure(bg=BG)
@@ -93,7 +93,12 @@ class Desktop:
         self.stop = threading.Event()
         self.running, self.path = False, None
         self.local_check = ""
-        self.project = tk.StringVar(value=str(Path.cwd()))
+        self.project = tk.StringVar()
+        self.title = tk.StringVar(value="可搜索原聊天名称")
+        self.groups, self.browse, self.price_boxes = {}, {}, {}
+        self.lookup = None
+        self.errors = {}
+        self.generation = {}
         self.filename = tk.StringVar()
         self.verify = tk.StringVar(value="内置语法检查")
         self.keep = tk.BooleanVar(value=False)
@@ -141,61 +146,59 @@ class Desktop:
         left.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
         right = tk.Frame(main, bg=WHITE, padx=14, pady=10)
         right.pack(side="right", fill="both", expand=True)
-        self.label(left, "01   项目与任务", 12, INK, True).pack(anchor="w")
-        for text, var, pick in [("目录", self.project, self.pick_root), ("文件", self.filename, self.pick_file),
-                                ("任务", None, None), ("验证", self.verify, None)]:
+        self.label(left, "01   你希望 AI 完成什么？", 12, INK, True).pack(anchor="w")
+        line = self.row(left)
+        self.button(line, "按名称选任务", self.choose_task, GREEN).pack(side="left")
+        self.button(line, "新任务", self.new_task).pack(side="right")
+        self.label(line, self.title, 9, MUTED, False, 220).pack(side="left", padx=8)
+        self.label(left, "本次要求  ·  例如“修复导出失败，保留现有文件名”", 9, MUTED).pack(anchor="w")
+        self.task = ScrolledText(left, width=30, height=3, wrap="word", relief="flat",
+                                 highlightthickness=1, highlightbackground="#95aabc",
+                                 highlightcolor=GREEN, padx=8, pady=5, font=(font, 10))
+        self.task.pack(fill="x", pady=4)
+        for text, var, pick in [("项目目录", self.project, self.pick_root),
+                                ("允许修改", self.filename, self.pick_file), ("验证方式", self.verify, None)]:
             line = self.row(left)
-            self.label(line, text).pack(side="left", padx=(0, 9))
+            self.label(line, text, 9).pack(side="left", padx=(0, 9))
             if pick:
-                self.button(line, "选择", pick).pack(side="right", padx=(6, 0))
-            if var is None:
-                self.task = ScrolledText(line, width=30, height=3, wrap="word", relief="solid",
-                                         borderwidth=1, padx=6, pady=4, font=(font, 10))
-                self.task.pack(side="left", fill="x", expand=True)
-            else:
-                ttk.Entry(line, textvariable=var).pack(side="left", fill="x", expand=True)
+                self.button(line, "选文件" if var is self.filename else "选目录", pick).pack(side="right", padx=(6, 0))
+            ttk.Entry(line, textvariable=var).pack(side="left", fill="x", expand=True)
         line = self.row(left)
         for title, var in [("额外核对 Git 工作区", self.use_git), ("在本机保存本次协作", self.keep)]:
             tk.Checkbutton(line, text=title, variable=var, bg=WHITE, activebackground=WHITE).pack(side="left")
         line = self.row(left)
         self.label(line, "02   分配角色", 12, INK, True).pack(side="left")
         self.button(line, "刷新目录", self.refresh).pack(side="right")
+        self.button(line, "保存组合", self.save_selection, GREEN).pack(side="right", padx=4)
+        self.button(line, "我的组合", self.restore_selection).pack(side="right")
         line = self.row(left)
         self.button(line, "跨平台协作", lambda: self.preset(True), GREEN).pack(side="left")
         self.button(line, "仅 OpenAI", lambda: self.preset(False)).pack(side="left", padx=5)
         self.connections_label = tk.StringVar()
         self.button(line, "三平台 · 阿里云复审", lambda: self.preset(True, aliyun=True)).pack(side="left")
         self.label(left, self.connections_label, 9, GREEN).pack(anchor="w")
-        self.label(left, "角色          平台                        模型 ID · 支持输入筛选", 9, MUTED).pack(anchor="w")
+        self.label(left, "点 ＋ 同阶段添加模型，按行依次发言。点数量搜索完整目录。", 9, MUTED).pack(anchor="w")
+        self.limits = tk.Frame(left, bg=WHITE)
         for role in PROMPTS:
-            line = self.row(left)
-            caption = self.label(line, ZH[role], 9, INK, True)
-            caption.configure(width=8, anchor="w")
-            caption.pack(side="left")
-            source = ttk.Combobox(line, values=list(PROVIDERS), width=11, state="readonly")
-            source.set("OpenAI API")
-            source.pack(side="left", padx=4)
-            price = tk.StringVar(value="0")
-
-            model = ttk.Combobox(line, width=23)
-            model.pack(side="left", fill="x", expand=True)
-            self.rows[role] = (source, model, price)
-            model.bind("<KeyRelease>", lambda e, r=role: self.filter_models(r, e.keysym))
-            source.bind("<<ComboboxSelected>>", lambda e, r=role: self.select(r))
+            group = tk.Frame(left, bg=WHITE)
+            group.pack(fill="x")
+            self.groups[role] = group
+            self.new_row(role, "OpenAI API")
         line = self.row(left)
         self.advanced = self.button(line, "＋ 预算与估价", self.toggle_budget)
         self.advanced.pack(side="left")
-        self.label(line, "0 表示未估价，调用可能收费", 9, MUTED).pack(side="left", padx=8)
-        self.limits = tk.Frame(left, bg=WHITE)
-        line = self.row(self.limits)
-        for name, (_, _, var) in self.rows.items():
-            self.label(line, ZH[name], 9).pack(side="left")
-            ttk.Entry(line, textvariable=var, width=6).pack(side="left", padx=(2, 5))
+        self.call_count = tk.StringVar(value="共 4 次调用 · 估价 0 仍可能收费")
+        self.label(line, self.call_count, 9, MUTED).pack(side="left", padx=8)
         line = self.row(self.limits)
         for title, var in [("预计费用上限", self.cap), ("Token 上限", self.tokens)]:
             self.label(line, title, 9).pack(side="left")
             ttk.Entry(line, textvariable=var, width=10).pack(side="left", padx=(6, 12))
         self.label(self.limits, "按次估价，金额请用相同单位。Token 为 0 时不限，回复后检查，单次可能超额。", 9, MUTED, False, 450).pack(anchor="w")
+        self.task_summary = tk.StringVar()
+        self.label(right, self.task_summary, 10, INK, True, 410).pack(anchor="w", pady=(0, 8))
+        self.task.bind("<<Modified>>", self.preview_task)
+        self.filename.trace_add("write", self.preview_task)
+        self.preview_task()
         self.label(right, "公开发言与执行结果", 12, INK, True).pack(anchor="w")
         self.label(right, self.count, 9, GREEN, False, 410).pack(anchor="w", pady=6)
         self.proof = tk.StringVar(value="无本地实测")
@@ -209,10 +212,11 @@ class Desktop:
         self.log.tag_config("model", foreground="#274da1", background="#e7efff", spacing1=10)
         self.log.tag_config("change", foreground="#894708", background="#fff1d9", spacing1=10)
         self.log.tag_config("proof", foreground="#055b4a", background="#def5ec", spacing1=10)
-        self.log.insert("end", "选择项目目录和可共享的文件。默认只比较选中文件。\n\n"
-                        "规划 → 方案复核 → 执行 → 本地验证 → 独立检查\n\n"
-                        "这里会显示各角色的公开回复、交接来源、实际修改和检查结果。\n\n"
-                        "内置检查只验证 Python / JSON / TOML 语法。\n也可输入验证命令，例如 python -B check.py。\n\n先点「离线体验」可查看示例，不会调用模型。")
+        self.log.insert("end", "从「按名称选任务」找原来的聊天，或直接填写本次要求。\n\n"
+                        "只读取任务标题和目录，不读取原聊天正文。选好可共享文件后再开始。\n\n"
+                        "每个阶段都能加模型。规划和复核依次交接，执行统一写入，本地验证后由各检查者独立给出结论。\n\n"
+                        "默认只传最近 4 条发言节选，合计不超过 1200 字。完整发言在这里查看。\n\n"
+                        "内置检查只验证 Python、JSON 和 TOML 语法。离线体验不调用模型。")
         self.log.configure(state="disabled")
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.after(100, self.poll)
@@ -225,15 +229,253 @@ class Desktop:
                 except (Halt, OSError, ValueError):
                     self.message.set("请重新配置 " + provider)
         self.key_status()
-        if os.getenv("OPENAI_API_KEY"):
-            self.load("openai")
         if getattr(sys, "frozen", False):
             bundle = Path(sys.executable).with_name("RelayProof.rpk")
             if bundle.is_file() and not bundle.is_symlink():
                 if all(os.getenv(ENDPOINTS[k][1]) for k in ("openai", "sta1n", "aliyun")):
-                    self.preset(True, aliyun=True)
+                    if not self.restore_selection(quiet=True):
+                        self.preset(True, aliyun=True)
                 else:
                     root.after_idle(lambda: self.unlock(bundle))
+                return
+        if not self.restore_selection(quiet=True) and os.getenv("OPENAI_API_KEY"):
+            self.load("openai")
+
+    def preview_task(self, *_):
+        if self.task.edit_modified():
+            self.task.edit_modified(False)
+        if self.path is not None:
+            return
+        task = self.task.get("1.0", "end-1c").strip()
+        self.task_summary.set("任务预览   " + (task[:85] or "请先选择任务或填写要求") +
+                              "\n文件   " + (self.filename.get()[:75] or "未选择"))
+
+    def new_task(self):
+        self.memory = None
+        self.history_btn.configure(text="上次协作")
+        self.title.set("新任务")
+        self.project.set("")
+        self.filename.set("")
+        self.verify.set("内置语法检查")
+        self.task.delete("1.0", "end")
+        self.task.focus_set()
+
+    def choose_task(self):
+        from datetime import datetime
+        data = task_index()
+        labels = [(datetime.fromtimestamp(t).strftime("%m-%d %H:%M") + "   " + site + "   " +
+                   name.replace("\n", " ") + "    ·    " + (folder or "请另选目录"))
+                  for t, site, name, folder, _ in data]
+
+        def choose(index):
+            _, site, name, folder, _ = data[index]
+            self.new_task()
+            self.title.set(site + " · " + name[:18])
+            self.project.set(folder)
+            self.task.insert("1.0", name + "\n")
+            self.task.mark_set("insert", "end-1c")
+            self.message.set("只带入名称和目录。请补充具体要求并选择文件，未读取聊天正文。")
+        return self.search_window("按原名称找任务 · 仅本机标题和目录", lambda: labels, choose,
+                                  "未找到任务。可直接填写新任务。", aliases=[row[4] for row in data])
+
+    def search_window(self, title, items, choose, empty, provider=None, aliases=None):
+        win = tk.Toplevel(self.root, bg=WHITE)
+        win.title(title)
+        win.transient(self.root)
+        win.geometry(f"{min(820, self.root.winfo_screenwidth()-80)}x480")
+        win.grab_set()
+        panel = tk.Frame(win, bg=WHITE, padx=16, pady=14)
+        panel.pack(fill="both", expand=True)
+        self.label(panel, title, 12, INK, True).pack(anchor="w")
+        query, status = tk.StringVar(), tk.StringVar()
+        row = self.row(panel)
+        self.label(row, "搜索").pack(side="left", padx=(0, 8))
+        entry = ttk.Entry(row, textvariable=query)
+        entry.pack(side="left", fill="x", expand=True)
+        self.button(row, "清空", lambda: query.set("")).pack(side="right", padx=4)
+        bottom = self.row(panel)
+        bottom.pack_configure(side="bottom")
+        self.label(bottom, status, 9, MUTED, False, 420).pack(side="left")
+        body = tk.Frame(panel)
+        body.pack(fill="both", expand=True, pady=6)
+        results = tk.Listbox(body, exportselection=False, activestyle="none", borderwidth=0,
+                             selectbackground=GREEN, selectforeground=WHITE)
+        sy = ttk.Scrollbar(body, orient="vertical", command=results.yview)
+        sx = ttk.Scrollbar(body, orient="horizontal", command=results.xview)
+        results.configure(yscrollcommand=sy.set, xscrollcommand=sx.set)
+        sy.pack(side="right", fill="y")
+        sx.pack(side="bottom", fill="x")
+        results.pack(fill="both", expand=True)
+        matches = []
+
+        def refresh(*_):
+            matches.clear()
+            results.delete(0, "end")
+            terms = query.get().casefold().split()
+            names = items()
+            for i, name in enumerate(names):
+                searchable = (name + (" " + aliases[i] if aliases else "")).casefold()
+                if all(t in searchable for t in terms):
+                    matches.append(i)
+                    results.insert("end", name)
+            if matches:
+                results.selection_set(0)
+                status.set(f"匹配 {len(matches)} / {len(names)}")
+            elif names:
+                status.set("没有匹配，清空搜索可查看全部")
+            else:
+                status.set(self.errors.get(provider, empty))
+
+        def close():
+            self.lookup = None
+            win.destroy()
+
+        def confirm(event=None):
+            if results.curselection():
+                i = matches[results.curselection()[0]]
+                close()
+                choose(i)
+        self.button(bottom, "选用", confirm, GREEN).pack(side="right")
+        self.button(bottom, "取消", close).pack(side="right", padx=6)
+        win.protocol("WM_DELETE_WINDOW", close)
+        win.bind("<Escape>", lambda e: close())
+        win.bind("<Return>", confirm)
+        results.bind("<Double-Button-1>", confirm)
+        entry.bind("<Down>", lambda e: results.focus_set())
+        query.trace_add("write", refresh)
+        if provider:
+            self.lookup = (provider, refresh)
+        refresh()
+        entry.focus_set()
+        return query, results, confirm
+
+    def browse_models(self, slot):
+        site, model, price = self.rows[slot]
+        provider = PROVIDERS[site.get()]
+        if provider not in self.cache:
+            self.load(provider)
+
+        def choose(i):
+            model.set(self.cache[provider][i])
+            self.price_changed(slot)
+        return self.search_window(role_name(slot) + " · " + site.get() + " · 选择模型",
+                                  lambda: self.cache.get(provider, []), choose,
+                                  "正在加载目录…", provider)
+
+    def new_row(self, slot, label, value=""):
+        role = stage(slot)
+        line = self.row(self.groups[role])
+        self.label(line, ZH[role] if role == slot else "   ↳", 9, INK, True).pack(side="left")
+        site = ttk.Combobox(line, values=list(PROVIDERS), width=10, state="readonly")
+        site.set(label)
+        site.pack(side="left", padx=4)
+        price = tk.StringVar(value="0" if self.cap.get() == "0" else "")
+        model = ttk.Combobox(line, width=12, height=15)
+        line.model = model
+        model.set(value)
+        self.rows[slot] = (site, model, price)
+        self.rows = {k: self.rows[k] for k in positions(self.rows) if k in self.rows}
+        if role == slot:
+            action = self.button(line, "＋", lambda: self.add_member(role), GREEN)
+        else:
+            action = self.button(line, "－", lambda: self.remove_member(slot))
+        action.pack(side="right")
+        self.browse[slot] = self.button(line, "选模型", lambda: self.browse_models(slot))
+        self.browse[slot].pack(side="right", padx=3)
+        self.price_boxes[slot] = ttk.Entry(line, width=6, textvariable=price)
+        if self.limits.winfo_manager():
+            self.price_boxes[slot].pack(side="right", padx=2)
+        model.pack(side="left", fill="x", expand=True)
+        model.bind("<<ComboboxSelected>>", lambda e: self.price_changed(slot))
+        site.bind("<<ComboboxSelected>>", lambda e: self.select(slot))
+        if hasattr(self, "call_count"):
+            self.update_count()
+
+    def price_changed(self, slot):
+        if self.cap.get() != "0":
+            self.rows[slot][2].set("")
+            if not self.limits.winfo_manager():
+                self.toggle_budget()
+
+    def update_count(self):
+        self.call_count.set(f"共 {len(self.rows)} 次调用 · 估价 0 仍可能收费")
+
+    def add_member(self, role):
+        i = 2
+        while f"{role}_{i}" in self.rows:
+            i += 1
+        slot = f"{role}_{i}"
+        label = self.rows[role][0].get()
+        self.new_row(slot, label)
+        self.select(slot)
+        self.rows[slot][1].focus_set()
+        self.message.set("已增加一行。可换平台，点右侧数量可搜索模型。")
+        return slot
+
+    def remove_member(self, slot):
+        self.rows.pop(slot)[0].master.destroy()
+        self.price_boxes.pop(slot)
+        self.browse.pop(slot)
+        self.update_count()
+
+    def clear_extras(self):
+        for key in list(self.rows):
+            if key != stage(key):
+                self.remove_member(key)
+
+    def chosen(self):
+        result = {}
+        for slot, (site, model, _) in self.rows.items():
+            name = model.get().strip()
+            if not name or len(name) > 256 or not name.isprintable() or name.startswith("-") or public(name) != name:
+                raise Halt("请填写有效的模型 ID · " + role_name(slot))
+            value = PROVIDERS[site.get()] + ":" + name
+            if any(value == previous and stage(k) == stage(slot) for k, previous in result.items()):
+                raise Halt(role_name(slot) + " 与同阶段其他模型重复，请换一个模型")
+            result[slot] = value
+        return result
+
+    def save_selection(self):
+        try:
+            save_team(self.chosen())
+            self.message.set("已保存平台和模型，下次启动自动恢复。任务和密钥不写入组合。")
+        except (OSError, Halt) as exc:
+            self.message.set(str(exc) if isinstance(exc, Halt) else "无法保存组合")
+
+    def restore_selection(self, quiet=False):
+        if self.running:
+            return False
+        team = saved_team()
+        try:
+            if not isinstance(team, dict) or not all(k in team for k in PROMPTS):
+                raise ValueError
+            names = {v: k for k, v in PROVIDERS.items()}
+            rows = []
+            for slot, model in team.items():
+                if (stage(slot) not in PROMPTS or
+                        (slot != stage(slot) and not slot.partition("_")[2].isdigit())):
+                    raise ValueError
+                provider, name = route(model)
+                rows.append((slot, names[provider], name))
+        except (Halt, ValueError, KeyError, AttributeError):
+            if not quiet:
+                self.message.set("暂无可用组合。选好模型后点击「保存组合」。")
+            return False
+        self.clear_extras()
+        for slot, label, name in rows:
+            if slot not in self.rows:
+                self.new_row(slot, label, name)
+            site, model, price = self.rows[slot]
+            site.set(label)
+            model.configure(values=[])
+            model.set(name)
+            price.set("0" if self.cap.get() == "0" else "")
+            self.browse[slot].configure(text="选模型")
+        for provider in dict.fromkeys(PROVIDERS[s.get()] for s, _, _ in self.rows.values()):
+            if provider == "codex" or os.getenv(ENDPOINTS[provider][1]):
+                self.load(provider)
+        self.message.set("已恢复上次保存的模型组合")
+        return True
 
     def key_status(self):
         ready = [label for label, provider in (("OpenAI", "openai"), ("STA1N", "sta1n"), ("阿里云", "aliyun"))
@@ -254,11 +496,13 @@ class Desktop:
         for provider, value in keys.items():
             activate(provider, value)
         self.key_status()
-        self.preset(True, aliyun="aliyun" in keys)
+        if not self.restore_selection(quiet=True):
+            self.preset(True, aliyun="aliyun" in keys)
 
     def preset(self, mixed, aliyun=False):
         if self.running:
             return
+        self.clear_extras()
         for role, (site, model, price) in self.rows.items():
             label, name = TEAM[role] if mixed else ("OpenAI API", "")
             if aliyun and role == "Review":
@@ -266,6 +510,7 @@ class Desktop:
             site.set(label)
             model.configure(values=[])
             model.set(name)
+            self.browse[role].configure(text="选模型")
             price.set("0" if self.cap.get() == "0" else "")
         for provider in dict.fromkeys(PROVIDERS[s.get()] for s, _, _ in self.rows.values()):
             if os.getenv(ENDPOINTS[provider][1]):
@@ -275,6 +520,11 @@ class Desktop:
         self.message.set("已切换组合，请核对密钥和各角色估价")
 
     def toggle_budget(self):
+        for field in self.price_boxes.values():
+            if self.limits.winfo_manager():
+                field.pack_forget()
+            else:
+                field.pack(side="right", before=field.master.model, padx=2)
         if self.limits.winfo_manager():
             self.limits.pack_forget()
             self.advanced.configure(text="＋ 预算与估价")
@@ -348,6 +598,12 @@ class Desktop:
                         store_key(provider, value)
                 self.key_status()
                 self.cache.pop(provider, None)
+                self.loading.discard(provider)
+                self.generation[provider] = self.generation.get(provider, 0) + 1
+                for key, (site_row, model_row, _) in self.rows.items():
+                    if PROVIDERS[site_row.get()] == provider:
+                        model_row.configure(values=[])
+                        self.browse[key].configure(text="选模型")
                 if action != "forget":
                     self.load(provider)
                 else:
@@ -366,6 +622,8 @@ class Desktop:
         if self.running:
             return
         try:
+            if not self.project.get():
+                raise Halt("请选择项目")
             project = Path(self.project.get()).resolve()
             path, text = previous(project)
         except (Halt, OSError):
@@ -383,7 +641,7 @@ class Desktop:
         self.button(line, "查看上次报告", lambda: webbrowser.open(path.as_uri())).pack(side="left")
 
         def reuse():
-            self.memory = (project, body.get("1.0", "end").strip()[:10000])
+            self.memory = (project, body.get("1.0", "end").strip()[:1200])
             self.history_btn.configure(text="已带入 · 可取消")
             self.message.set("下次运行会向所选模型发送此摘要")
             win.destroy()
@@ -394,7 +652,7 @@ class Desktop:
             self.message.set("下次不带入历史")
             win.destroy()
         self.button(line, "不带入", reset).pack(side="right")
-        self.button(line, "下次携带此摘要", reuse, GREEN).pack(side="right", padx=8)
+        self.button(line, "下次携带摘要（最多 1200 字）", reuse, GREEN).pack(side="right", padx=8)
 
     def pick_root(self):
         path = filedialog.askdirectory(parent=self.root)
@@ -406,6 +664,8 @@ class Desktop:
         path = filedialog.askopenfilenames(parent=self.root, initialdir=self.project.get())
         if path:
             try:
+                if not self.project.get():
+                    self.project.set(str(Path(path[0]).parent))
                 names = [Path(f).relative_to(Path(self.project.get())).as_posix() for f in path]
                 self.filename.set(json.dumps(names, ensure_ascii=False) if len(names) != 1 else names[0])
             except ValueError:
@@ -415,19 +675,12 @@ class Desktop:
         source, model, price = self.rows[role]
         key = PROVIDERS[source.get()]
         model.set("")
+        self.browse[role].configure(text="选模型")
         price.set("0" if key == "codex" or self.cap.get() == "0" else "")
         model.configure(values=[])
         if not price.get() and not self.limits.winfo_manager():
             self.toggle_budget()
         self.load(key)
-
-    def filter_models(self, role, key):
-        if key in ("Up", "Down", "Return", "Escape", "Tab"):
-            return
-        source, model, _ = self.rows[role]
-        names = self.cache.get(PROVIDERS[source.get()], [])
-        term = model.get().strip().casefold()
-        model.configure(values=[n for n in names if term in n.casefold()])
 
     def refresh(self):
         for provider in {PROVIDERS[s.get()] for s, _, _ in self.rows.values()}:
@@ -441,13 +694,15 @@ class Desktop:
         if provider in self.loading:
             return
         self.loading.add(provider)
+        self.errors.pop(provider, None)
+        generation = self.generation.get(provider, 0)
 
         def fetch():
             try:
-                self.events.put(("list", provider, catalog(provider), ""))
+                self.events.put(("list", provider, generation, catalog(provider), ""))
             except Exception as exc:
                 error = str(exc) if isinstance(exc, Halt) else "模型目录暂不可用，可手动输入 ID"
-                self.events.put(("list", provider, [], error))
+                self.events.put(("list", provider, generation, [], error))
         threading.Thread(target=fetch, daemon=True).start()
 
     def populate(self, provider):
@@ -455,9 +710,12 @@ class Desktop:
         if provider == "openai":
             defaults = ["gpt-4.1-mini", "gpt-4o-mini", "gpt-5.4-mini", "gpt-5.4-nano"]
             names = list(dict.fromkeys([n for n in defaults if n in names] + names))
-        for i, (source, model, price) in enumerate(self.rows.values()):
+        for i, (slot, (source, model, price)) in enumerate(self.rows.items()):
             if PROVIDERS[source.get()] == provider:
                 model.configure(values=names)
+                self.browse[slot].configure(text=f"选 · {len(names)}")
+                if slot != stage(slot):
+                    continue
                 if not model.get() and names and provider == "codex":
                     model.set(names[i % len(names)])
                 if not model.get() and provider == "openai":
@@ -477,15 +735,14 @@ class Desktop:
                 task = self.task.get("1.0", "end-1c").strip()
                 root = Path(self.project.get()).resolve()
                 file = self.filename.get()
-                if not task or not file or not root.is_dir():
+                if not task or not file or not self.project.get().strip() or not root.is_dir():
                     raise Halt("请选择项目、文件并填写任务")
-                models = {r: PROVIDERS[s.get()] + ":" + m.get().strip()
-                          for r, (s, m, p) in self.rows.items()}
+                models = self.chosen()
                 files = json.loads(file) if file.startswith("[") else [file]
                 if not isinstance(files, list) or not files or not all(isinstance(f, str) for f in files):
                     raise Halt("文件列表格式错误")
                 from .folder import read_files, syntax_check
-                read_files(root, files)
+                total_bytes = sum(len(v.encode()) for v in read_files(root, files).values())
                 portable = not self.use_git.get()
                 keep = self.keep.get()
                 memory = self.memory[1] if self.memory and self.memory[0] == root else ""
@@ -507,7 +764,7 @@ class Desktop:
                 if budget.cap and any(budget.rates[k] == 0 and route(v)[0] != "codex"
                                       for k, v in models.items()):
                     raise Halt("已设置费用上限，请展开预算并为每个 API 角色填写正数估价")
-                desc = "\n".join(f"{ZH[k]}  ·  {v}" for k, v in models.items())
+                desc = "\n".join(f"{role_name(k)}  ·  {v}" for k, v in models.items())
                 if built_in:
                     def verify():
                         return syntax_check(root, files)
@@ -515,7 +772,8 @@ class Desktop:
                 if memory:
                     desc += "\n将带入上次协作摘要"
                 if not messagebox.askokcancel(
-                    "确认运行", f"{root}\n可共享且可改写的文件（共 {len(files)} 个）\n{file}\n\n{desc}\n\n预计费用 {sum(budget.rates.values())} / "
+                    "确认运行", f"本次任务 · {task[:100]}\n共 {len(models)} 次调用 · 选中文件共 {total_bytes} 字节\n"
+                    f"不附带原聊天正文。交接最多 1200 字，复审会收到改动文件前后版本。\n{root}\n可共享且可改写的文件（共 {len(files)} 个）\n{file}\n\n{desc}\n\n预计费用 {sum(budget.rates.values())} / "
                     f"{budget.cap}（0 预估不代表免费） · Token 上限 {budget.limit or '不限'}\n文件、任务和前序发言会发给所选服务。执行后写入文件。"
                     f"验证会以本机权限执行，请在隔离环境内运行可信代码。\n\n{self.verify.get()}",
                     parent=self.root):
@@ -534,6 +792,8 @@ class Desktop:
         self.path = folder / "report.html"
         self.stop.clear()
         self.running = True
+        self.task_summary.set(("离线体验" if sample else "本次任务") + "   " + task[:85] +
+                              "\n文件   " + ("临时示例" if sample else file[:75]))
         self.launcher.configure(state="disabled")
         self.log.configure(state="normal")
         self.log.delete("1.0", "end")
@@ -552,7 +812,7 @@ class Desktop:
                     from .folder import example
                     example(report)
                 else:
-                    ask = Exchange(files, report, budget, self.stop, folder=portable, memory=memory)
+                    ask = Exchange(files, report, budget, self.stop, folder=portable, memory=memory, compact=True)
                     run(root, task, models, verify, report, ask, selected=files if portable else None)
                     if keep:
                         remember(report, root)
@@ -582,12 +842,12 @@ class Desktop:
                 evidence = ([self.local_check] if self.local_check else []) + notes
                 entries.append(("本地实测", "\n".join(evidence) or "检查中…", "proof"))
                 continue
-            label = "模型陈述  /  " + ZH[key] + "    " + report.models[key]
+            label = "模型陈述  /  " + role_name(key) + "    " + report.models[key]
             lines = []
             if step["elapsed"] > 0.01:
                 lines.append(f"{step['elapsed']:.1f}s")
             if step["parents"]:
-                lines.append("收到 " + " / ".join(ZH[p] for p in step["parents"]))
+                lines.append("收到 " + " / ".join(role_name(p) for p in step["parents"]))
             if step["returned"]:
                 lines.append("接口返回 " + step["returned"])
             if step["tokens"]:
@@ -603,7 +863,7 @@ class Desktop:
             lines.extend(notes[:1] or ["等待结果…"])
             entries.append((label, "\n".join(lines), "model"))
             # Only workflow-generated notes follow the single executor reply.
-            if key == "Execute" and len(notes) > 1:
+            if stage(key) == "Execute" and len(notes) > 1:
                 entries.append(("文件改动 · 本机记录", "\n".join(notes[1:]), "change"))
         if report.message:
             entries.append((ZH[report.status], report.message, "heading"))
@@ -623,13 +883,18 @@ class Desktop:
             except queue.Empty:
                 break
             if kind == "list":
-                provider, names, error = data
+                provider, generation, names, error = data
+                if generation != self.generation.get(provider, 0):
+                    continue
                 self.loading.discard(provider)
                 if names:
                     self.cache[provider] = names
                     self.populate(provider)
                 else:
                     self.message.set(error)
+                    self.errors[provider] = error
+                if self.lookup and self.lookup[0] == provider:
+                    self.lookup[1]()
             elif kind == "board":
                 status, info, entries, proof = data
                 self.proof.set(proof)
