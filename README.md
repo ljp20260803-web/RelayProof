@@ -4,6 +4,37 @@
 
 RelayProof runs a four-stage code change with Codex CLI. A reviewer gets the handoffs only after Git sees an edit and your verification command exits successfully. A local HTML timeline shows each role's public response, changed paths, a content fingerprint and the test exit code.
 
+[![Cross-platform checks](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml/badge.svg)](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml)
+
+## Follow a real run
+
+[Download the live run report](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.2.0/clamp-run.html) or open [examples/clamp-run.html](examples/clamp-run.html) locally. Four Codex CLI calls requested four model IDs. The example started with a failing clamp function. The executor submitted a literal edit, all seven checks passed and the reviewer compared both versions. The report includes each public reply, the previous roles supplied to it, the change fingerprint and CLI-reported token usage.
+
+To reproduce, install with `python -m pip install .` and copy only [clamp.py](examples/clamp.py) and [check.py](examples/check.py) into a new temporary directory. Initialize Git there, commit the two files and run `python -B check.py` to see the failure. Sign in to Codex CLI and replace IDs as needed. This live command consumes quota.
+
+```sh
+relayproof run "Fix clamp in clamp.py for an inclusive range with low <= high. Only change its return expression." --model gpt-6.2-sol --refine-model gpt-6.1-terra --execute-model gpt-6.3-astra --review-model gpt-6.2-astra --team --file clamp.py --apply --open --verify python -B check.py
+```
+
+`--open` opens a standalone local HTML dashboard. It refreshes every three seconds while running. Replies appear after each role finishes. Add `--zh` for Chinese labels. The CLI also prints the report path. Requested IDs and provider-reported metadata cannot independently establish which backend served a request. Token totals cover only roles reporting usage and may include cached input.
+
+### Select providers per role
+
+With `--file`, supply a model ID or `provider:ID` for each role. For example, use `--refine-model claude:YOUR_ID --review-model gemini:YOUR_ID`. Use only IDs your provider enables. `--team` requires two or more distinct requested IDs. Keys come from environment variables. Never put them in the task or a tracked file.
+
+| Prefix | Credential | Protocol |
+| --- | --- | --- |
+| `codex:` or no prefix | Codex CLI login | Ephemeral, read-only CLI in a temporary directory |
+| `gemini:` | `GEMINI_API_KEY` | [Chat Completions](https://ai.google.dev/gemini-api/docs/openai) |
+| `claude:` | `ANTHROPIC_API_KEY` | [Compatibility API](https://platform.claude.com/docs/en/api/openai-sdk) |
+| `deepseek:` | `DEEPSEEK_API_KEY` | [Chat Completions](https://api-docs.deepseek.com/) |
+| `openai:` | `OPENAI_API_KEY` | Chat Completions |
+| `sta1n:` | `STA1N_API_KEY` | Streaming Chat Completions with a stop event and DONE marker |
+
+The published run used Codex only. Direct API routes are experimental and require compatible model parameters. RelayProof does not retry failed requests or fall back to another model. The CLI or provider may handle its own retries and billing.
+
+Repeat `--file` to select tracked UTF-8 files by exact Git path, up to 48,000 bytes combined. **Every selected file, the task and earlier replies go to the chosen providers.** Only select public or approved content. One exact substring replacement in one selected file is allowed. Review receives original and updated files plus the test exit code. Generated code can be unsafe. Run checks in an isolated environment without secrets. The verifier executes with your own permissions.
+
 ![Offline demo showing a failing check stopping review and a passing run reaching review](demo.gif)
 
 ## Try it in 30 seconds
@@ -11,13 +42,13 @@ RelayProof runs a four-stage code change with Codex CLI. A reviewer gets the han
 From the repository root, run these two commands separately. Both create a temporary Git repository. The roles are scripted, the edits and Python checks are real. No login or model calls are involved.
 
 ```sh
-python -m relayproof demo
+python -m relayproof demo --open
 python -m relayproof demo --fail
 ```
 
 The first run exits 0. The second deliberately exits 1 before review. Open the printed report path to inspect the handoffs. The animation replays these examples in reverse order with shortened timing.
 
-## Use it on a project
+## Full checkout mode with Codex CLI
 
 Install from this directory with `python -m pip install .`. For a live run, install [Codex CLI](https://developers.openai.com/codex/cli/), sign in and choose model IDs available on your account. From a clean, trusted Git project root, replace both example IDs and supply your own check.
 
