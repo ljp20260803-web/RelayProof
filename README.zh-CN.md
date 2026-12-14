@@ -1,12 +1,31 @@
 # RelayProof
 
-[English](README.md) · Python 3.11 及以上 · Git · MIT
+[English](README.md) · Windows · Linux · MIT
 
 RelayProof 把一次代码修改分成规划、润色、执行、检查四步。只有执行产生了 Git 可见的文件变化，而且你指定的命令运行成功，检查者才会接手。打开本地 HTML 报告就能看到每个角色的公开发言、改动路径、内容指纹和验证退出码。
 
 [![跨平台测试](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml/badge.svg)](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml)
 
-## 0.3.0 独立桌面窗口
+## Windows 和 Linux 独立版 · 0.4.0
+
+[Windows x64](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.4.0/RelayProof-Windows-x64.exe) · [Linux x86-64](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.4.0/RelayProof-Linux-x86_64.tar.gz) · [校验值](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.4.0/SHA256SUMS.txt)
+
+Windows 直接运行 EXE，当前版本未签名。Linux 解压后在图形桌面运行 `./RelayProof`。Linux 包在 Ubuntu 22.04 构建，面向兼容的 glibc 环境，需 X11 或 XWayland。两个桌面包均内置 Python、Tk 与证书。使用普通文件夹及内置检查时无需安装 Codex、Git 或额外的 Python。
+
+### 第一次使用
+
+1. 点击 **离线体验**，用预设角色修改并检查一个临时 JSON 文件，无需账号。
+2. 点击 **API 连接**，选择平台并输入本人的密钥。默认使用 OpenAI 官方 Responses API，设置 `store: false`。API 费用独立于 ChatGPT 订阅，启动前请核对价格及模型权限。
+3. 选择项目目录和一个或多个 UTF-8 文件，总计不超过 48,000 字节。所选文件都会发送给所选模型服务，也都允许修改。每次最多 16 处精确替换，全部校验后才写入。默认只比较所选内容，需要完整工作区校验时勾选 Git。
+4. **内置语法检查**支持 Python、JSON、TOML，只验证语法。需要验证功能时，请改填可信命令，例如 `python -B check.py`。命令直接以本机权限在项目目录执行，依赖相应工具。建议使用隔离环境。窗口右侧能看到各角色公开回复、修改、验证和结论。
+
+默认仅会话内使用密钥。可选保存方式为 Windows 当前用户 DPAPI 或 Linux 系统密钥环。Linux 需要安装提供 `secret-tool` 的 libsecret 工具并解锁密钥环，然后选择 **读取已保存**。没有系统密钥环仍可使用会话模式。发布包不含任何账号和密钥。
+
+勾选 **在本机保存本次协作** 后，程序把报告和摘要存入用户目录。报告可能包含源码和任务内容。未勾选时，报告仅写入临时目录，保留至清理。选择 **上次协作** 可预览同目录最近一次已保存的摘要，编辑并确认后才会发送给下一次任务。
+
+命令行使用 `--folder --file 路径` 进入免 Git 模式，仍需提供验证命令。模型写为 `openai:模型ID` 可直连官方 API，无前缀沿用 Codex CLI。实测中，GPT-4.1 mini 和 GPT-4o mini 在清空可执行程序搜索路径的情况下直接通过 API 完成了公开示例，使用指定路径的 Python 运行通过 7 项功能检查。
+
+## 历史版本 · 0.3.0
 
 从[发布页](https://github.com/ljp20260803-web/RelayProof/releases/tag/v0.3.0)下载后执行 `python -m pip install ./relayproof-0.3.0-py3-none-any.whl`，或在仓库根目录执行 `python -m pip install .`。运行 **`relayproof gui`** 打开中文窗口。桌面功能需要带 Tk 的 Python，命令行不依赖 Tk。
 

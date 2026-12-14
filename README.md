@@ -1,12 +1,33 @@
 # RelayProof
 
-[简体中文](README.zh-CN.md) · Python 3.11+ · Git · MIT
+[简体中文](README.zh-CN.md) · Windows · Linux · MIT
 
-RelayProof runs a four-stage code change with Codex CLI. A reviewer gets the handoffs only after Git sees an edit and your verification command exits successfully. A local HTML timeline shows each role's public response, changed paths, a content fingerprint and the test exit code.
+RelayProof runs a four-stage code change with direct API connections or the optional Codex CLI. A reviewer gets the handoffs only after a change is detected and your verification command exits successfully. A local HTML timeline shows each role's public response, changed paths, a content fingerprint and the test exit code.
 
 [![Cross-platform checks](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml/badge.svg)](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml)
 
-## Desktop workspace · 0.3.0
+## Windows and Linux · 0.4.0
+
+[Windows x64](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.4.0/RelayProof-Windows-x64.exe) · [Linux x86-64](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.4.0/RelayProof-Linux-x86_64.tar.gz) · [Checksums](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.4.0/SHA256SUMS.txt)
+
+The desktop builds include Python, Tk and a CA bundle. Windows builds are unsigned. For Linux, extract the archive and launch `./RelayProof` on a graphical desktop with an X11 display or XWayland. The Linux build targets Ubuntu 22.04 or compatible newer glibc systems. The desktop interface is currently in Chinese.
+
+### First run
+
+1. Double-click the Windows executable or start the extracted Linux executable. Try **离线体验** for a scripted run which edits and checks a temporary JSON file. It needs no account or external tools.
+2. Use **API 连接** to select a provider and enter your key locally. The default OpenAI connection calls the [Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create) with `store: false`. Usage can be billed separately from ChatGPT. Check model availability and estimates before starting.
+3. Choose a folder and one or more regular UTF-8 files. The total limit is 48,000 bytes. All selected files are shared with the chosen providers and eligible for editing. The executor can propose up to 16 exact replacements. RelayProof validates every edit before writing. Only selected content is compared unless you enable additional Git checks.
+4. The default **内置语法检查** parses Python, JSON and TOML. It does not exercise program behavior. To run functional tests, replace it with your own verification command. The command runs without a shell, outside any Codex sandbox, and uses your local permissions. Use trusted tools and disposable projects without secrets. See **公开发言与执行结果** to inspect what each role returned.
+
+The desktop defaults to session-only keys. Optional storage uses per-user Windows DPAPI or Linux Secret Service via `secret-tool`. On Linux install your distribution's libsecret tools and unlock a keyring for persistence, then use **读取已保存**. If unavailable, use session-only mode. Provider keys can also be supplied through environment variables. No keys ship with these builds.
+
+**在本机保存本次协作** opts into saving a report and summary under the user profile. Reports may contain source and prompts. Without this option the report stays in a temporary directory until cleaned up. **上次协作** previews the latest saved summary for the same directory. Review and edit it before choosing to send it with the next task. No automatic history upload.
+
+### CLI
+
+With the Python package installed, `--folder --file path` enables selected-file checks without Git. The CLI still requires an explicit verification command. Specify `openai:MODEL_ID` for direct API calls. Unprefixed CLI model IDs retain Codex CLI semantics. A live API-only run using GPT-4.1 mini and GPT-4o mini successfully repaired the public clamp example and passed its seven local checks with an empty executable search path and an explicitly provided Python interpreter for those tests.
+
+## Earlier releases · 0.3.0
 
 Install the wheel from [Releases](https://github.com/ljp20260803-web/RelayProof/releases/tag/v0.3.0) with `python -m pip install ./relayproof-0.3.0-py3-none-any.whl` or run `python -m pip install .` from a checkout. Launch **`relayproof gui`**. Python with Tk is required for the optional desktop app. The CLI works without Tk. The desktop labels are currently in Chinese.
 
@@ -50,7 +71,7 @@ With `--file`, supply a model ID or `provider:ID` for each role. For example, us
 | `gemini:` | `GEMINI_API_KEY` | [Chat Completions](https://ai.google.dev/gemini-api/docs/openai) |
 | `claude:` | `ANTHROPIC_API_KEY` | [Compatibility API](https://platform.claude.com/docs/en/api/openai-sdk) |
 | `deepseek:` | `DEEPSEEK_API_KEY` | [Chat Completions](https://api-docs.deepseek.com/) |
-| `openai:` | `OPENAI_API_KEY` | Chat Completions |
+| `openai:` | `OPENAI_API_KEY` | Responses API |
 | `sta1n:` | `STA1N_API_KEY` | Streaming Chat Completions with a stop event and DONE marker |
 
 The published run used Codex only. Direct API routes are experimental and require compatible model parameters. RelayProof does not retry failed requests or fall back to another model. The CLI or provider may handle its own retries and billing.
