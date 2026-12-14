@@ -21,9 +21,10 @@ def read_files(root, names):
         if (not name or relative.anchor or ".." in relative.parts or ":" in name
                 or "\\" in name or relative.as_posix() != name
                 or any(s.lower().startswith(".env") or s.lower() == ".git" for s in relative.parts)
+                or relative.suffix.lower() in (".rpk", ".dpapi")
                 or path.resolve() != path or not path.is_file() or path.is_symlink()
                 or path.stat().st_nlink != 1):
-            raise Halt("Use exact project-relative file paths. No links, .git or .env files.")
+            raise Halt("Use exact project-relative file paths. No links, credentials, .git or .env files.")
         size += path.stat().st_size
         if size > LIMIT:
             raise Halt(f"Selected files exceed {LIMIT} bytes.")

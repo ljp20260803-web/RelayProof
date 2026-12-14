@@ -127,7 +127,15 @@ class Report:
                 meta.append(f"↑ {a:,}  ↓ {b:,} tokens")
                 if b == 0:
                     meta.append(tr("Zero reported output · usage uncertain", "接口报告零输出 · 用量可能不完整"))
-            notes = "".join(f'<pre>{esc(note)}</pre>' for note in data["notes"])
+            notes = ""
+            for i, note in enumerate(data["notes"]):
+                if role == "Verify":
+                    origin, kind = tr("Local verification", "本地实测"), "verified"
+                elif role == "Execute" and i > 0:
+                    origin, kind = tr("File change", "文件改动"), "change"
+                else:
+                    origin, kind = tr("Model reply", "模型陈述"), "reply"
+                notes += f'<pre><small class="{kind}">{origin}</small>{esc(note)}</pre>'
             if not notes:
                 text = tr("Waiting for a public reply…", "正在等待公开回复…")
                 if role == "Verify":
@@ -179,6 +187,7 @@ h1{font-size:clamp(21px,2.1vw,30px);letter-spacing:-.03em;line-height:1.4;margin
 .notice em{padding:0}article{background:white;border:1px solid #dee4ee;box-shadow:0 3px 8px #1a284107;border-radius:16px;padding:22px 24px;margin-bottom:14px;scroll-margin:12px}
 header{flex-wrap:wrap}header b{font-size:17px}code{font-size:13px;color:#455778}article small:not(:empty){margin-top:11px}
 pre{white-space:pre-wrap;font:inherit;margin:14px 0 0;padding-top:13px;border-top:1px solid #edf0f5;color:#30415c}
+pre small{font:600 12px system-ui;margin-bottom:6px}.change{color:#894708}.reply{color:#274da1}.verified{color:#055b4a}
 pre+pre{font:13px/1.7 monospace}article.running,article.stopped{border-color:var(--ink)}
 @media(max-width:840px){main{display:block;padding:20px 14px}aside{position:static;margin-bottom:22px}a{padding:6px 8px}a small{display:inline;margin-left:8px;font-size:11px}.totals{display:flex;align-items:center;gap:10px;padding:6px 0;margin-top:5px;flex-wrap:wrap}.totals strong{font-size:17px;margin:0}nav{gap:10px;flex-wrap:wrap}nav small{order:3;width:100%}article{padding:16px}header{gap:7px}header b{width:100%}}
 """

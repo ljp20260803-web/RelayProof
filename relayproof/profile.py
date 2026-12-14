@@ -110,3 +110,28 @@ def previous(root):
         except (OSError, ValueError, KeyError, AttributeError):
             continue
     raise Halt("本项目暂无保存的历史")
+
+
+def open_bundle(data, code):
+    """Decrypt a portable profile. Never accept URLs or executable configuration."""
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from cryptography.exceptions import InvalidTag
+    import base64
+    try:
+        if not data.startswith(b"RP01") or not 32 < len(data) <= 16384:
+            raise ValueError
+        # The unlock code encodes 256 random bits. No user-chosen passwords.
+        key = base64.b64decode(code.strip() + "=", altchars=b"-_", validate=True)
+        if len(key) != 32:
+            raise ValueError
+        plain = AESGCM(key).decrypt(data[4:16], data[16:], data[:4])
+        values = json.loads(plain)
+        if not isinstance(values, dict) or set(values) != {"openai", "sta1n"}:
+            raise ValueError
+        for value in values.values():
+            if (not isinstance(value, str) or not value or not value.isascii()
+                    or not value.isprintable() or any(c.isspace() for c in value)):
+                raise ValueError
+        return values
+    except (ValueError, InvalidTag, RecursionError):
+        raise Halt("解锁码不正确或配置已损坏") from None

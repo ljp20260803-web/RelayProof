@@ -11,7 +11,7 @@ import tkinter as tk
 import urllib.request
 import webbrowser
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 from tkinter.scrolledtext import ScrolledText
 
 from .profile import activate, store_key, history_dir, previous, remember
@@ -24,6 +24,14 @@ PROVIDERS = {"OpenAI API": "openai", "Codex": "codex", "STA1N": "sta1n", "Gemini
              "Claude": "claude", "DeepSeek": "deepseek"}
 INK, NAVY, MUTED, GREEN = "#132a46", "#10243d", "#51647c", "#087963"
 BG, WHITE = "#edf2f8", "#ffffff"
+
+
+TEAM = {
+    "Plan": ("STA1N", "[次][抗截断]gemini-4-carbon-high"),
+    "Refine": ("STA1N", "[次][Kiro]claude-sonnet-5-5"),
+    "Execute": ("OpenAI API", "gpt-4.1-mini"),
+    "Review": ("OpenAI API", "gpt-4o-mini"),
+}
 
 
 def catalog(provider):
@@ -76,7 +84,7 @@ def validate(models, verify, prices, cap, tokens):
 class Desktop:
     def __init__(self, root):
         self.root = root
-        root.title("RelayProof 0.4.0   /   多模型协作")
+        root.title("RelayProof 0.4.1   /   多模型协作")
         root.geometry(f"{min(1180, root.winfo_screenwidth()-40)}x{min(810, root.winfo_screenheight()-90)}")
         root.minsize(960, 620)
         root.configure(bg=BG)
@@ -84,9 +92,9 @@ class Desktop:
         self.cache, self.loading, self.rows = {}, set(), {}
         self.stop = threading.Event()
         self.running, self.path = False, None
+        self.local_check = ""
         self.project = tk.StringVar(value=str(Path.cwd()))
         self.filename = tk.StringVar()
-        self.task = tk.StringVar()
         self.verify = tk.StringVar(value="内置语法检查")
         self.keep = tk.BooleanVar(value=False)
         self.use_git = tk.BooleanVar(value=False)
@@ -135,19 +143,29 @@ class Desktop:
         right.pack(side="right", fill="both", expand=True)
         self.label(left, "01   项目与任务", 12, INK, True).pack(anchor="w")
         for text, var, pick in [("目录", self.project, self.pick_root), ("文件", self.filename, self.pick_file),
-                                ("任务", self.task, None), ("验证", self.verify, None)]:
+                                ("任务", None, None), ("验证", self.verify, None)]:
             line = self.row(left)
             self.label(line, text).pack(side="left", padx=(0, 9))
             if pick:
                 self.button(line, "选择", pick).pack(side="right", padx=(6, 0))
-            ttk.Entry(line, textvariable=var).pack(side="left", fill="x", expand=True)
+            if var is None:
+                self.task = ScrolledText(line, width=30, height=3, wrap="word", relief="solid",
+                                         borderwidth=1, padx=6, pady=4, font=(font, 10))
+                self.task.pack(side="left", fill="x", expand=True)
+            else:
+                ttk.Entry(line, textvariable=var).pack(side="left", fill="x", expand=True)
         line = self.row(left)
         for title, var in [("额外核对 Git 工作区", self.use_git), ("在本机保存本次协作", self.keep)]:
             tk.Checkbutton(line, text=title, variable=var, bg=WHITE, activebackground=WHITE).pack(side="left")
         line = self.row(left)
         self.label(line, "02   分配角色", 12, INK, True).pack(side="left")
         self.button(line, "刷新目录", self.refresh).pack(side="right")
-        self.label(left, "角色        平台                    模型 ID，可直接输入                    每次预估", 9, MUTED).pack(anchor="w")
+        line = self.row(left)
+        self.button(line, "跨平台协作", lambda: self.preset(True), GREEN).pack(side="left")
+        self.button(line, "仅 OpenAI", lambda: self.preset(False)).pack(side="left", padx=5)
+        self.connections_label = tk.StringVar()
+        self.label(line, self.connections_label, 9, MUTED).pack(side="right")
+        self.label(left, "角色          平台                        模型 ID · 支持输入筛选", 9, MUTED).pack(anchor="w")
         for role in PROMPTS:
             line = self.row(left)
             caption = self.label(line, ZH[role], 9, INK, True)
@@ -157,24 +175,39 @@ class Desktop:
             source.set("OpenAI API")
             source.pack(side="left", padx=4)
             price = tk.StringVar(value="0")
-            ttk.Entry(line, textvariable=price, width=7).pack(side="right", padx=(6, 0))
+
             model = ttk.Combobox(line, width=23)
             model.pack(side="left", fill="x", expand=True)
             self.rows[role] = (source, model, price)
             model.bind("<KeyRelease>", lambda e, r=role: self.filter_models(r, e.keysym))
             source.bind("<<ComboboxSelected>>", lambda e, r=role: self.select(r))
-        self.label(left, "03   本次预算", 12, INK, True).pack(anchor="w", pady=(7, 0))
         line = self.row(left)
-        for title, var in [("费用上限", self.cap), ("Token 上限", self.tokens)]:
+        self.advanced = self.button(line, "＋ 预算与估价", self.toggle_budget)
+        self.advanced.pack(side="left")
+        self.label(line, "0 表示未估价，调用可能收费", 9, MUTED).pack(side="left", padx=8)
+        self.limits = tk.Frame(left, bg=WHITE)
+        line = self.row(self.limits)
+        for name, (_, _, var) in self.rows.items():
+            self.label(line, ZH[name], 9).pack(side="left")
+            ttk.Entry(line, textvariable=var, width=6).pack(side="left", padx=(2, 5))
+        line = self.row(self.limits)
+        for title, var in [("预计费用上限", self.cap), ("Token 上限", self.tokens)]:
             self.label(line, title, 9).pack(side="left")
-            ttk.Entry(line, textvariable=var, width=11).pack(side="left", padx=(6, 14))
-        self.label(left, "预估按次计费，所有金额使用相同单位。Token 为 0 时不限，回复后检查，单次请求可能超额。", 9, MUTED, False, 490).pack(anchor="w")
+            ttk.Entry(line, textvariable=var, width=10).pack(side="left", padx=(6, 12))
+        self.label(self.limits, "按次估价，金额请用相同单位。Token 为 0 时不限，回复后检查，单次可能超额。", 9, MUTED, False, 450).pack(anchor="w")
         self.label(right, "公开发言与执行结果", 12, INK, True).pack(anchor="w")
-        self.label(right, self.count, 9, GREEN).pack(anchor="w", pady=6)
+        self.label(right, self.count, 9, GREEN, False, 410).pack(anchor="w", pady=6)
+        self.proof = tk.StringVar(value="无本地实测")
+        self.proof_bar = tk.Label(right, textvariable=self.proof, bg="#edf2fa", fg=INK,
+                                  anchor="w", justify="left", padx=10, pady=7, font=(font, 10, "bold"))
+        self.proof_bar.pack(fill="x", pady=(0, 8))
         self.log = ScrolledText(right, width=42, wrap="word", bg="#f7f9fc", fg=INK, relief="flat",
                                 font=(font, 10), padx=12, pady=12, spacing3=4, height=15)
         self.log.pack(fill="both", expand=True)
         self.log.tag_config("heading", foreground=GREEN, font=(font, 10, "bold"), spacing1=10)
+        self.log.tag_config("model", foreground="#274da1", background="#e7efff", spacing1=10)
+        self.log.tag_config("change", foreground="#894708", background="#fff1d9", spacing1=10)
+        self.log.tag_config("proof", foreground="#055b4a", background="#def5ec", spacing1=10)
         self.log.insert("end", "选择项目目录和可共享的文件。默认只比较选中文件。\n\n"
                         "规划 → 方案复核 → 执行 → 本地验证 → 独立检查\n\n"
                         "这里会显示各角色的公开回复、交接来源、实际修改和检查结果。\n\n"
@@ -182,15 +215,69 @@ class Desktop:
         self.log.configure(state="disabled")
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.after(100, self.poll)
-        if not os.getenv("OPENAI_API_KEY") and os.name == "nt":
-            try:
-                value = store_key("openai")
-                if value:
-                    activate("openai", value)
-            except (Halt, OSError, ValueError):
-                self.message.set("请重新配置 OpenAI API 连接")
+        for provider in ("openai", "sta1n"):
+            if os.name == "nt" and not os.getenv(ENDPOINTS[provider][1]):
+                try:
+                    value = store_key(provider)
+                    if value:
+                        activate(provider, value)
+                except (Halt, OSError, ValueError):
+                    self.message.set("请重新配置 " + provider)
+        self.key_status()
         if os.getenv("OPENAI_API_KEY"):
             self.load("openai")
+        if getattr(sys, "frozen", False):
+            bundle = Path(sys.executable).with_name("RelayProof.rpk")
+            if bundle.is_file() and not bundle.is_symlink():
+                if all(os.getenv(ENDPOINTS[k][1]) for k in ("openai", "sta1n")):
+                    self.preset(True)
+                else:
+                    root.after_idle(lambda: self.unlock(bundle))
+
+    def key_status(self):
+        ready = [label for label, provider in (("OpenAI", "openai"), ("STA1N", "sta1n"))
+                 if os.getenv(ENDPOINTS[provider][1])]
+        self.connections_label.set("已载入 " + " / ".join(ready) if ready else "尚未载入密钥")
+
+    def unlock(self, path):
+        from .profile import open_bundle
+        code = simpledialog.askstring("私人配置", "输入解锁码载入 OpenAI 和 STA1N，仅本次使用。\n取消可使用普通模式。", show="*", parent=self.root)
+        if not code:
+            return
+        try:
+            with path.open("rb") as file:
+                keys = open_bundle(file.read(16385), code)
+        except (Halt, OSError, ImportError) as exc:
+            messagebox.showerror("私人配置", str(exc) if isinstance(exc, Halt) else "配置不可用", parent=self.root)
+            return
+        for provider, value in keys.items():
+            activate(provider, value)
+        self.key_status()
+        self.preset(True)
+
+    def preset(self, mixed):
+        if self.running:
+            return
+        for role, (site, model, price) in self.rows.items():
+            label, name = TEAM[role] if mixed else ("OpenAI API", "")
+            site.set(label)
+            model.configure(values=[])
+            model.set(name)
+            price.set("0" if self.cap.get() == "0" else "")
+        for provider in (("openai", "sta1n") if mixed else ("openai",)):
+            if os.getenv(ENDPOINTS[provider][1]):
+                self.load(provider)
+        if self.cap.get() != "0" and not self.limits.winfo_manager():
+            self.toggle_budget()
+        self.message.set("已切换组合，请核对密钥和各角色估价")
+
+    def toggle_budget(self):
+        if self.limits.winfo_manager():
+            self.limits.pack_forget()
+            self.advanced.configure(text="＋ 预算与估价")
+        else:
+            self.limits.pack(fill="x")
+            self.advanced.configure(text="－ 预算与估价")
 
     def row(self, parent):
         line = tk.Frame(parent, bg=WHITE)
@@ -256,6 +343,7 @@ class Desktop:
                     activate(provider, value)
                     if action == "set" and save.get():
                         store_key(provider, value)
+                self.key_status()
                 self.cache.pop(provider, None)
                 if action != "forget":
                     self.load(provider)
@@ -324,8 +412,10 @@ class Desktop:
         source, model, price = self.rows[role]
         key = PROVIDERS[source.get()]
         model.set("")
-        price.set("0" if key == "codex" else "")
+        price.set("0" if key == "codex" or self.cap.get() == "0" else "")
         model.configure(values=[])
+        if not price.get() and not self.limits.winfo_manager():
+            self.toggle_budget()
         self.load(key)
 
     def filter_models(self, role, key):
@@ -381,7 +471,7 @@ class Desktop:
                 task = "Correct red in colors.json"
                 models = {r: "scripted" for r in PROMPTS}
             else:
-                task = self.task.get().strip()
+                task = self.task.get("1.0", "end-1c").strip()
                 root = Path(self.project.get()).resolve()
                 file = self.filename.get()
                 if not task or not file or not root.is_dir():
@@ -411,6 +501,9 @@ class Desktop:
                         verify = [x.strip('"') for x in verify]
                 budget = validate(models, verify, [p.get() for _, _, p in self.rows.values()],
                                   self.cap.get(), self.tokens.get())
+                if budget.cap and any(budget.rates[k] == 0 and route(v)[0] != "codex"
+                                      for k, v in models.items()):
+                    raise Halt("已设置费用上限，请展开预算并为每个 API 角色填写正数估价")
                 desc = "\n".join(f"{ZH[k]}  ·  {v}" for k, v in models.items())
                 if built_in:
                     def verify():
@@ -419,8 +512,8 @@ class Desktop:
                 if memory:
                     desc += "\n将带入上次协作摘要"
                 if not messagebox.askokcancel(
-                    "确认运行", f"{root}\n{file}\n\n{desc}\n\n预计费用 {sum(budget.rates.values())} / "
-                    f"{budget.cap}（仅预估，实际可能收费）\n文件、任务和前序发言会发给所选服务。执行后写入文件。"
+                    "确认运行", f"{root}\n可共享且可改写的文件（共 {len(files)} 个）\n{file}\n\n{desc}\n\n预计费用 {sum(budget.rates.values())} / "
+                    f"{budget.cap}（0 预估不代表免费） · Token 上限 {budget.limit or '不限'}\n文件、任务和前序发言会发给所选服务。执行后写入文件。"
                     f"验证会以本机权限执行，请在隔离环境内运行可信代码。\n\n{self.verify.get()}",
                     parent=self.root):
                     return
@@ -434,12 +527,17 @@ class Desktop:
         if not sample:
             self.memory = None
             self.history_btn.configure(text="上次协作")
+        self.local_check = "" if sample or built_in else check
         self.path = folder / "report.html"
         self.stop.clear()
         self.running = True
         self.launcher.configure(state="disabled")
+        self.log.configure(state="normal")
+        self.log.delete("1.0", "end")
+        self.log.configure(state="disabled")
         self.message.set("本次配置已锁定，修改只影响下次运行")
         self.status.set("准备中")
+        self.proof.set("无本地实测")
 
         def worker():
             try:
@@ -462,10 +560,26 @@ class Desktop:
         threading.Thread(target=worker).start()
 
     def post(self, report):
-        entries = [("任务", report.task)]
+        entries = [("任务", report.task, "heading")]
+        proof = "无本地实测"
+        uncertain = False
         total = 0
         for key, step in report.steps.items():
-            label = ZH[key] + "    " + report.models[key]
+            if key == "Verify":
+                notes = step["notes"]
+                result = next((x for x in notes if x.startswith("Verification exit ")), "")
+                if result:
+                    proof = "本地验证 · 退出码 " + result.split()[-1]
+                    if notes[0].startswith("Syntax only"):
+                        proof += "  ·  仅语法"
+                elif report.status == "Running":
+                    proof = "本地验证中 · 暂无退出码"
+                else:
+                    proof = "本地验证未完成 · 无退出码"
+                evidence = ([self.local_check] if self.local_check else []) + notes
+                entries.append(("本地实测", "\n".join(evidence) or "检查中…", "proof"))
+                continue
+            label = "模型陈述  /  " + ZH[key] + "    " + report.models[key]
             lines = []
             if step["elapsed"] > 0.01:
                 lines.append(f"{step['elapsed']:.1f}s")
@@ -477,15 +591,27 @@ class Desktop:
                 total += sum(step["tokens"])
                 lines.append("↑ %d  ↓ %d tokens" % step["tokens"])
                 if step["tokens"][1] == 0:
-                    lines.append("接口报告零输出，用量可能不完整")
-            lines.extend(step["notes"] or ["等待结果…"])
-            entries.append((label, "\n".join(lines)))
+                    uncertain = True
+                    lines.append("接口报告零输出，用量不完整，费用仅为估算")
+            elif step["notes"] and report.models[key] != "scripted":
+                uncertain = True
+                lines.append("接口未报告用量，费用仅为估算")
+            notes = step["notes"]
+            lines.extend(notes[:1] or ["等待结果…"])
+            entries.append((label, "\n".join(lines), "model"))
+            # Only workflow-generated notes follow the single executor reply.
+            if key == "Execute" and len(notes) > 1:
+                entries.append(("文件改动 · 本机记录", "\n".join(notes[1:]), "change"))
         if report.message:
-            entries.append((ZH[report.status], report.message))
+            entries.append((ZH[report.status], report.message, "heading"))
+        if report.status == "PASS":
+            proof += "  ·  复审通过"
         info = f"已报告 Token  {total:,}" if total else "暂无 Token 统计"
+        if uncertain:
+            info += "（不完整）"
         if report.cost:
             info += "   ·   预计费用 / 上限  " + report.cost
-        self.events.put(("board", ZH[report.status], info, entries))
+        self.events.put(("board", ZH[report.status], info, entries, proof))
 
     def poll(self):
         while True:
@@ -502,13 +628,14 @@ class Desktop:
                 else:
                     self.message.set(error)
             elif kind == "board":
-                status, info, entries = data
+                status, info, entries, proof = data
+                self.proof.set(proof)
                 self.status.set(status)
                 self.count.set(info)
                 self.log.configure(state="normal")
                 self.log.delete("1.0", "end")
-                for label, body in entries:
-                    self.log.insert("end", label + "\n", "heading")
+                for label, body, tag in entries:
+                    self.log.insert("end", label + "\n", tag)
                     self.log.insert("end", body + "\n")
                 self.log.configure(state="disabled")
                 self.log.see("end")
