@@ -24,7 +24,7 @@ class ProjectTests(unittest.TestCase):
         self.root = self.base / "project"
         self.root.mkdir()
         self.file = self.root / "a.py"
-        self.file.write_text("x = 1\n")
+        self.file.write_bytes(b"x = 1\n")
         self.edit = {"file": "a.py", "old": "1", "new": "2"}
         quiet = contextlib.redirect_stdout(io.StringIO())
         quiet.__enter__()
@@ -79,7 +79,11 @@ class ProjectTests(unittest.TestCase):
             self.assertTrue(risk_reasons(self.root, {name: "1"}, {name: "2"}))
         self.assertTrue(risk_reasons(self.root, {"a": "1"}, {"a": "1\n" * 302}))
         self.assertTrue(risk_reasons(self.root, {str(i): "0" for i in range(6)}, {str(i): "1" for i in range(6)}))
-        self.assertFalse(risk_reasons(self.root, {"a.py": "1"}, {"a.py": "2"}))
+        # Windows may grant X_OK to any existing file. Keep the conservative prompt.
+        expected = ["可执行脚本"] if os.access(self.file, os.X_OK) else []
+        self.assertEqual(risk_reasons(self.root, {"a.py": "1"}, {"a.py": "2"}), expected)
+        with patch("relayproof.project.os.access", return_value=False):
+            self.assertFalse(risk_reasons(self.root, {"a.py": "1"}, {"a.py": "2"}))
 
     def run_exchange(self, scope, edit, read=False):
         self.report = Report(self.base / "report.html", "change")
@@ -108,14 +112,18 @@ class ProjectTests(unittest.TestCase):
 
     def test_read_more(self):
         (self.root / "large").write_text("z" * 100)
-        approve = Mock(return_value=False)
+        executable = os.access(self.file, os.X_OK)
+        approve = Mock(return_value=executable)
         project = Project(self.root, limit=30, access="auto", approve=approve)
         self.assertEqual(self.run_exchange(project, self.edit, True), 0, self.report.message)
         self.assertEqual(self.packets[0]["files"], {})
         self.assertEqual(self.packets[1]["files"], {"a.py": "x = 1\n"})
         self.assertEqual(self.budget.tokens, 40)
         self.assertEqual(self.file.read_text(), "x = 2\n")
-        approve.assert_not_called()
+        if executable:
+            approve.assert_called_once()
+        else:
+            approve.assert_not_called()
 
     def test_risky_write_requires_approval(self):
         config = self.root / "pyproject.toml"

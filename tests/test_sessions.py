@@ -6,6 +6,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -67,7 +68,7 @@ class LocalSessions(LocalCase):
         self.ag_entry = replace(self.entry, kind="antigravity", source="反重力")
 
     def test_only_index_metadata_and_filter_children(self):
-        with sqlite3.connect(self.ag / "conversation_summaries.db") as db:
+        with closing(sqlite3.connect(self.ag / "conversation_summaries.db")) as db, db:
             db.execute(
                 "CREATE TABLE conversation_summaries(conversation_id,title,preview,workspace_uris,"
                 "last_modified_time,parent_conversation_id,killed)"
@@ -82,7 +83,7 @@ class LocalSessions(LocalCase):
                     ("../abc", "bad", "", "", 4, "", 0),
                 ],
             )
-        with sqlite3.connect(self.codex / "state_10.sqlite") as db:
+        with closing(sqlite3.connect(self.codex / "state_10.sqlite")) as db, db:
             db.execute("CREATE TABLE threads(id,title,cwd,updated_at,archived,source)")
             db.executemany(
                 "INSERT INTO threads VALUES(?,?,?,?,?,?)",
@@ -91,7 +92,7 @@ class LocalSessions(LocalCase):
                     ("child", "sub", "", 7, 0, '{"subagent":{"thread_spawn":{}}}'),
                 ],
             )
-        with sqlite3.connect(self.codex / "state_9.sqlite") as db:
+        with closing(sqlite3.connect(self.codex / "state_9.sqlite")) as db, db:
             db.execute("CREATE TABLE threads(id,title)")
         jsonl(
             self.codex / "session_index.jsonl",
@@ -113,14 +114,14 @@ class LocalSessions(LocalCase):
         self.assertNotIn(self.ag_log, seen)
         self.assertEqual([s.title for s in entries], ["预览", "新名称"])
         self.assertIn("旧名称", entries[-1].aliases)
-        self.assertEqual(entries[0].folder, str(self.root))
+        self.assertEqual(Path(entries[0].folder), self.root)
         self.assertEqual(entries[-1].source, "Codex · 已归档")
         self.assertEqual(entries[0].updated_at, 1767276000)
 
     def test_branch_picker_and_missing_log_status_without_reading_text(self):
         from relayproof.sessions import with_log_status
 
-        with sqlite3.connect(self.ag / "conversation_summaries.db") as db:
+        with closing(sqlite3.connect(self.ag / "conversation_summaries.db")) as db, db:
             db.execute(
                 "CREATE TABLE conversation_summaries(conversation_id,title,workspace_uris,"
                 "parent_conversation_id,nesting_depth,killed,battle_id,winning_conversation_id)"
@@ -142,7 +143,7 @@ class LocalSessions(LocalCase):
         self.assertEqual(set(by_id), {"main", "child"})
         self.assertFalse(by_id["main"].has_log)
         self.assertTrue(by_id["child"].has_log)
-        self.assertEqual(by_id["child"].folder, str(self.root))
+        self.assertEqual(Path(by_id["child"].folder), self.root)
         self.assertTrue(by_id["child"].branch)
         self.assertIn("独立复核", extract_handoff(by_id["child"]))
 
@@ -264,7 +265,7 @@ class DirectTests(LocalCase):
     def setUp(self):
         super().setUp()
         self.path = self.root / "a.py"
-        self.path.write_text("x = 1\n")
+        self.path.write_bytes(b"x = 1\n")
         self.report = Report(self.base / "report.html", "目标", zh=True)
 
     def session(self, **kwargs):
@@ -474,7 +475,7 @@ class DirectDesktop(LocalCase):
         self.addCleanup(self.window.deleteLater)
         self.entry = SessionEntry(30, "反重力", "修复测试", str(self.root), "", "antigravity", "main")
         jsonl(self.ag / "brain/main/.system_generated/logs/transcript.jsonl", {"type": "USER_INPUT", "content": "测试"})
-        (self.root / "a.py").write_text("x = 1\n")
+        (self.root / "a.py").write_bytes(b"x = 1\n")
         QTest.qWait(40)
 
     def test_local_preview_requires_selection_then_one_click_import(self):
