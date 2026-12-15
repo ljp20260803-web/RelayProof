@@ -6,11 +6,13 @@ RelayProof runs a four-stage code change with direct API connections or the opti
 
 [![Cross-platform checks](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml/badge.svg)](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml)
 
-## Windows & Linux 1.0.0 · x86-64
+## Windows 1.0.1 · Linux 1.0.0 · x86-64
 
-[Download Windows x64 executable](https://github.com/ljp20260803-web/RelayProof/releases/download/v1.0.0/RelayProof-Windows-1.0.0-x64.exe) · [Windows SHA-256](https://github.com/ljp20260803-web/RelayProof/releases/download/v1.0.0/SHA256SUMS-Windows.txt)
+[Download Windows x64 executable](https://github.com/ljp20260803-web/RelayProof/releases/download/v1.0.1/RelayProof-Windows-1.0.1-x64.exe) · [Windows SHA-256](https://github.com/ljp20260803-web/RelayProof/releases/download/v1.0.1/SHA256SUMS-Windows.txt)
 
-Double-click `RelayProof-Windows-1.0.0-x64.exe` to launch the app. Python and Qt are bundled. Add your own keys under **API 平台连接**. Saved keys are protected with Windows DPAPI for the current user.
+Double-click `RelayProof-Windows-1.0.1-x64.exe` to launch the app. Python and Qt are bundled. Add your own keys under **API 平台连接**. Saved keys are protected with Windows DPAPI for the current user.
+
+Windows automatic approval now checks script extensions, PATHEXT and interpreter lines. Small ordinary text edits can proceed automatically. Creating, deleting, renaming, changing build configuration or making large edits still prompts. Manual approval remains the default.
 
 [Download Linux installer](https://github.com/ljp20260803-web/RelayProof/releases/download/v1.0.0/RelayProof-Linux-1.0.0-x86_64.run) · [Linux SHA-256](https://github.com/ljp20260803-web/RelayProof/releases/download/v1.0.0/SHA256SUMS.txt)
 

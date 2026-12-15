@@ -6,11 +6,13 @@ RelayProof 把一次代码修改分成规划、润色、执行、检查四步。
 
 [![跨平台测试](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml/badge.svg)](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml)
 
-## Windows & Linux 1.0.0 · x86-64
+## Windows 1.0.1 · Linux 1.0.0 · x86-64
 
-[下载 Windows x64 免安装版](https://github.com/ljp20260803-web/RelayProof/releases/download/v1.0.0/RelayProof-Windows-1.0.0-x64.exe) · [Windows 校验值](https://github.com/ljp20260803-web/RelayProof/releases/download/v1.0.0/SHA256SUMS-Windows.txt)
+[下载 Windows x64 免安装版](https://github.com/ljp20260803-web/RelayProof/releases/download/v1.0.1/RelayProof-Windows-1.0.1-x64.exe) · [Windows 校验值](https://github.com/ljp20260803-web/RelayProof/releases/download/v1.0.1/SHA256SUMS-Windows.txt)
 
-双击 `RelayProof-Windows-1.0.0-x64.exe` 即可启动，无需另装 Python 或 Qt。首次使用请在 **API 平台连接** 添加自己的密钥。选择保存密钥时，程序使用当前 Windows 帐户的 DPAPI 加密。
+双击 `RelayProof-Windows-1.0.1-x64.exe` 即可启动，无需另装 Python 或 Qt。首次使用请在 **API 平台连接** 添加自己的密钥。选择保存密钥时，程序使用当前 Windows 帐户的 DPAPI 加密。
+
+选择 **自动批准 · 拦截风险** 时，普通文档、样式和数据文件的小幅修改可以自动写入。Windows 会检查脚本后缀、系统 PATHEXT 和文件首行的解释器声明。新建、删除、重命名、构建配置和大范围改动仍需批准。默认仍为 **请求批准**。
 
 [下载 Linux 安装包](https://github.com/ljp20260803-web/RelayProof/releases/download/v1.0.0/RelayProof-Linux-1.0.0-x86_64.run) · [Linux 校验值](https://github.com/ljp20260803-web/RelayProof/releases/download/v1.0.0/SHA256SUMS.txt) · [安装与打包说明](linux/README.zh-CN.md)
 
