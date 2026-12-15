@@ -11,7 +11,7 @@ from .workflow import Halt, Snapshot
 LIMIT = 48000
 
 
-def read_files(root, names):
+def read_files(root, names, limit=LIMIT):
     if not root.is_dir() or not names:
         raise Halt("Choose a project folder and at least one file.")
     result, size = {}, 0
@@ -26,13 +26,13 @@ def read_files(root, names):
                 or path.stat().st_nlink != 1):
             raise Halt("Use exact project-relative file paths. No links, credentials, .git or .env files.")
         size += path.stat().st_size
-        if size > LIMIT:
-            raise Halt(f"Selected files exceed {LIMIT} bytes.")
+        if size > limit:
+            raise Halt(f"Selected files exceed {limit} bytes.")
         try:
             result[name] = path.read_bytes().decode("utf-8")
         except UnicodeDecodeError:
             raise Halt("Selected files must be UTF-8 text.") from None
-        if "\x00" in result[name]:
+        if sum(len(v.encode()) for v in result.values()) > limit or "\x00" in result[name]:
             raise Halt("Binary input refused.")
     return result
 
@@ -101,14 +101,19 @@ def example(report, fail=False, rounds=None):
                    report, scripted, selected=["colors.json"])
 
 
-def syntax_check(root, files):
+def syntax_check(root, files, limit=LIMIT, allow_text=False):
     """Parse selected files only. Never import or execute them."""
     import ast
     import tomllib
     parsers = {".py": ast.parse, ".json": json.loads, ".toml": tomllib.loads}
-    for name, content in read_files(root, files).items():
+    for name, content in read_files(root, files, limit).items():
+        suffix = Path(name).suffix.lower()
+        if allow_text and suffix not in parsers:
+            if not content.strip():
+                return 1
+            continue
         try:
-            parsers[Path(name).suffix.lower()](content)
+            parsers[suffix](content)
         except (KeyError, SyntaxError, ValueError, RecursionError):
             return 1
     return 0

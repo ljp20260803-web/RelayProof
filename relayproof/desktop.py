@@ -1,4 +1,5 @@
 """Native model picker and live public handoffs. No listening socket."""
+import difflib
 import json
 import os
 import queue
@@ -17,6 +18,7 @@ from tkinter.scrolledtext import ScrolledText
 from .profile import activate, store_key, history_dir, previous, remember, task_index, saved_team, save_team
 from .budget import Budget
 from .planning import MODES, Planning, round_count
+from . import permissions as access
 from .exchange import ENDPOINTS, Exchange, NoRedirect, route
 from .report import Report, ZH, role_name, stage, positions, public
 from .workflow import Halt, PROMPTS, child_env, run
@@ -85,7 +87,7 @@ def validate(models, verify, prices, cap, tokens):
 class Desktop:
     def __init__(self, root):
         self.root = root
-        root.title("RelayProof 0.6.0   /   多模型协作")
+        root.title("RelayProof 0.7.0   /   多模型协作")
         root.geometry(f"{min(1180, root.winfo_screenwidth()-40)}x{min(810, root.winfo_screenheight()-90)}")
         root.minsize(960, 620)
         root.configure(bg=BG)
@@ -101,7 +103,10 @@ class Desktop:
         self.errors = {}
         self.generation = {}
         self.filename = tk.StringVar()
-        self.verify = tk.StringVar(value="内置语法检查")
+        self.verify = tk.StringVar(value="内置检查")
+        self.permission = tk.StringVar(value=access.ASK)
+        self.read_limit = tk.StringVar(value="2")
+        self.backup = None
         self.keep = tk.BooleanVar(value=False)
         self.use_git = tk.BooleanVar(value=False)
         self.memory = None
@@ -124,6 +129,9 @@ class Desktop:
         self.button(top, "API 连接", self.connections, GREEN).pack(side="right", padx=14)
         self.history_btn = self.button(top, "上次协作", self.history)
         self.history_btn.pack(side="right")
+        self.undo_btn = self.button(top, "撤销上次修改", self.undo)
+        self.undo_btn.configure(state="disabled")
+        self.undo_btn.pack(side="right", padx=8)
         bottom = tk.Frame(root, bg=WHITE, padx=16, pady=10)
         bottom.pack(side="bottom", fill="x")
         self.launcher = self.button(bottom, "开始协作  →", self.start, GREEN)
@@ -157,13 +165,29 @@ class Desktop:
                                  highlightthickness=1, highlightbackground="#95aabc",
                                  highlightcolor=GREEN, padx=8, pady=5, font=(font, 10))
         self.task.pack(fill="x", pady=4)
-        for text, var, pick in [("项目目录", self.project, self.pick_root),
-                                ("允许修改", self.filename, self.pick_file), ("验证方式", self.verify, None)]:
-            line = self.row(left)
-            self.label(line, text, 9).pack(side="left", padx=(0, 9))
-            if pick:
-                self.button(line, "选文件" if var is self.filename else "选目录", pick).pack(side="right", padx=(6, 0))
-            ttk.Entry(line, textvariable=var).pack(side="left", fill="x", expand=True)
+        line = self.row(left)
+        self.label(line, "项目目录", 9).pack(side="left", padx=(0, 9))
+        self.button(line, "选目录", self.pick_root).pack(side="right", padx=(6, 0))
+        ttk.Entry(line, textvariable=self.project).pack(side="left", fill="x", expand=True)
+        line = self.row(left)
+        self.label(line, "修改权限", 9, INK, True).pack(side="left")
+        self.permission_box = ttk.Combobox(line, values=access.MODES, state="readonly",
+                                           textvariable=self.permission, width=14)
+        self.permission_box.pack(side="left", padx=8)
+        self.button(line, "限定文件", self.pick_file).pack(side="right")
+        self.scope_btn = self.button(line, "整个项目", lambda: self.filename.set(""), GREEN)
+        self.scope_btn.pack(side="right", padx=4)
+        self.hint = self.label(left, access.HINTS[access.ASK], 9, GREEN, False, 460)
+        self.hint.pack(anchor="w")
+        self.permission.trace_add("write", self.show_permission)
+        self.project.trace_add("write", self.reset_scope)
+        line = self.row(left)
+        self.label(line, "验证方式", 9).pack(side="left", padx=(0, 9))
+        ttk.Entry(line, textvariable=self.verify).pack(side="left", fill="x", expand=True)
+        self.label(line, "补读上限", 9).pack(side="left", padx=6)
+        ttk.Spinbox(line, from_=0, to=5, width=3, textvariable=self.read_limit,
+                    state="readonly").pack(side="left")
+        self.label(line, " 次").pack(side="left")
         line = self.row(left)
         for title, var in [("额外核对 Git 工作区", self.use_git), ("在本机保存本次协作", self.keep)]:
             tk.Checkbutton(line, text=title, variable=var, bg=WHITE, activebackground=WHITE).pack(side="left")
@@ -200,6 +224,7 @@ class Desktop:
         self.advanced.pack(side="left")
         self.mode.trace_add("write", self.update_count)
         self.custom.trace_add("write", self.update_count)
+        self.read_limit.trace_add("write", self.update_count)
         self.update_count()
         self.label(line, "估价 0 仍可能收费 · 每行按每次请求估价", 9, MUTED).pack(side="left", padx=8)
         line = self.row(self.limits)
@@ -209,6 +234,7 @@ class Desktop:
         self.label(self.limits, "按次估价，金额请用相同单位。Token 为 0 时不限，回复后检查，单次可能超额。", 9, MUTED, False, 450).pack(anchor="w")
         self.task_summary = tk.StringVar()
         self.label(right, self.task_summary, 10, INK, True, 410).pack(anchor="w", pady=(0, 8))
+        self.label(right, "开始后会向所选模型发送任务和相关项目内容，调用可能计费。", 9, MUTED, False, 410).pack(anchor="w", pady=(0, 6))
         self.task.bind("<<Modified>>", self.preview_task)
         self.filename.trace_add("write", self.preview_task)
         self.preview_task()
@@ -226,10 +252,11 @@ class Desktop:
         self.log.tag_config("change", foreground="#894708", background="#fff1d9", spacing1=10)
         self.log.tag_config("proof", foreground="#055b4a", background="#def5ec", spacing1=10)
         self.log.insert("end", "从「按名称选任务」找原来的聊天，或直接填写本次要求。\n\n"
-                        "只读取任务标题和目录，不读取原聊天正文。选好可共享文件后再开始。\n\n"
+                        "选择任务只带入标题和目录，不读取原聊天正文。默认在整个项目按需找文件，无需手选。\n\n"
+                        "开始后，任务、部分目录、相关文件片段和发言会发给所选模型。补读会增加调用，可能收费。\n\n"
                         "点 ＋ 为同一阶段添加模型，点数量搜索目录。执行统一写入，本地验证后由各检查者独立给出结论。\n\n"
                         "第二轮起只带上一轮方案节选，交接最多 1200 字。全员明确同意同一个完整方案才会提前结束规划。\n\n"
-                        "内置检查只验证 Python、JSON 和 TOML 语法。离线体验不调用模型。")
+                        "内置检查验证 Python、JSON 和 TOML 语法，其余文件只检查非空文本。自定义命令使用本机权限。")
         self.log.configure(state="disabled")
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.after(100, self.poll)
@@ -257,23 +284,37 @@ class Desktop:
     def preview_task(self, *_):
         if self.task.edit_modified():
             self.task.edit_modified(False)
-        if self.path is not None:
+        self.scope_btn.configure(bg=GREEN if not self.filename.get() else "#e5edf6",
+                                 fg=WHITE if not self.filename.get() else INK)
+        if self.running:
             return
         task = self.task.get("1.0", "end-1c").strip()
         self.task_summary.set("任务预览   " + (task[:85] or "请先选择任务或填写要求") +
-                              "\n文件   " + (self.filename.get()[:75] or "未选择"))
+                              "\n读取   " + (self.filename.get()[:75] or "整个项目 · 按需发送片段"))
+
+    def show_permission(self, *_):
+        mode = self.permission.get()
+        self.hint.configure(text=access.HINTS[mode], fg="#b7430c" if mode == access.FULL else GREEN)
+
+    def reset_scope(self, *_):
+        self.filename.set("")
+        self.permission.set(access.ASK)
 
     def new_task(self):
+        if self.running:
+            return
         self.memory = None
         self.history_btn.configure(text="上次协作")
         self.title.set("新任务")
         self.project.set("")
         self.filename.set("")
-        self.verify.set("内置语法检查")
+        self.verify.set("内置检查")
         self.task.delete("1.0", "end")
         self.task.focus_set()
 
     def choose_task(self):
+        if self.running:
+            return
         from datetime import datetime
         data = task_index()
         labels = [(datetime.fromtimestamp(t).strftime("%m-%d %H:%M") + "   " + site + "   " +
@@ -287,7 +328,7 @@ class Desktop:
             self.project.set(folder)
             self.task.insert("1.0", name + "\n")
             self.task.mark_set("insert", "end-1c")
-            self.message.set("只带入名称和目录。请补充具体要求并选择文件，未读取聊天正文。")
+            self.message.set("已带入名称和目录。补充要求后直接开始，文件自动读取。")
         return self.search_window("按原名称找任务 · 仅本机标题和目录", lambda: labels, choose,
                                   "未找到任务。可直接填写新任务。", aliases=[row[4] for row in data])
 
@@ -422,8 +463,8 @@ class Desktop:
             self.round_hint.set(str(exc))
             return
         n = sum(stage(k) == "Plan" for k in self.rows)
-        maximum = len(self.rows) + n * (rounds - 1)
-        self.call_count.set(f"规划 {n} × {rounds}  ·  总计最多 {maximum} 次")
+        maximum = len(self.rows) + n * (rounds - 1) + int(self.read_limit.get() or 0)
+        self.call_count.set(f"含补读最多 {maximum} 次")
         if rounds == 1:
             hint = "一轮顺序规划，后面的模型可补充前面的方案。"
         elif n == 1:
@@ -777,24 +818,21 @@ class Desktop:
                 task = self.task.get("1.0", "end-1c").strip()
                 root = Path(self.project.get()).resolve()
                 file = self.filename.get()
-                if not task or not file or not self.project.get().strip() or not root.is_dir():
-                    raise Halt("请选择项目、文件并填写任务")
+                if not task or not self.project.get().strip() or not root.is_dir():
+                    raise Halt("请选择项目目录并填写任务，无需选择文件。")
                 team = self.chosen()
                 planning = Planning(team, rounds)
                 models = planning.models
-                files = json.loads(file) if file.startswith("[") else [file]
-                if not isinstance(files, list) or not files or not all(isinstance(f, str) for f in files):
+                files = json.loads(file) if file.startswith("[") else ([file] if file else [])
+                if not isinstance(files, list) or not all(isinstance(f, str) and f for f in files):
                     raise Halt("文件列表格式错误")
-                from .folder import read_files, syntax_check
-                total_bytes = sum(len(v.encode()) for v in read_files(root, files).values())
+                permission = self.permission.get()
                 portable = not self.use_git.get()
                 keep = self.keep.get()
                 memory = self.memory[1] if self.memory and self.memory[0] == root else ""
                 check = self.verify.get().strip()
-                built_in = check == "内置语法检查"
+                built_in = check in ("内置检查", "内置语法检查")
                 if built_in:
-                    if any(Path(f).suffix.lower() not in (".py", ".json", ".toml") for f in files):
-                        raise Halt("此文件类型需要输入验证命令")
                     verify = ["syntax"]
                 elif check.startswith("["):
                     verify = json.loads(check)
@@ -808,21 +846,7 @@ class Desktop:
                 if budget.cap and any(budget.rates[k] == 0 and route(v)[0] != "codex"
                                       for k, v in models.items()):
                     raise Halt("已设置费用上限，请展开预算并为每个 API 角色填写正数估价")
-                desc = "\n".join(f"{role_name(k) if stage(k) != 'Plan' else '规划 × ' + str(rounds)}  ·  {v}"
-                                 for k, v in team.items())
-                if built_in:
-                    def verify():
-                        return syntax_check(root, files)
-                    verify.label = "Syntax only · no functional tests"
-                if memory:
-                    desc += "\n将带入上次协作摘要"
-                if not messagebox.askokcancel(
-                    "确认运行", f"本次任务 · {task[:100]}\n规划最多 {rounds} 轮 · 总计最多 {len(models)} 次调用 · 选中文件共 {total_bytes} 字节\n"
-                    f"不附带原聊天正文。交接最多 1200 字，复审会收到改动文件前后版本。\n{root}\n可共享且可改写的文件（共 {len(files)} 个）\n{file}\n\n{desc}\n\n最高预估费用 {sum(budget.rates.values())} / "
-                    f"{budget.cap}（0 预估不代表免费） · Token 上限 {budget.limit or '不限'}\n文件、任务和前序发言会发给所选服务。执行后写入文件。"
-                    f"验证会以本机权限执行，请在隔离环境内运行可信代码。\n\n{self.verify.get()}",
-                    parent=self.root):
-                    return
+                budget.allow_reads(int(self.read_limit.get()))
             folder = Path(tempfile.mkdtemp(prefix="relayproof-", dir=history_dir() if not sample and keep else None)).resolve()
             if not sample and folder.is_relative_to(root):
                 folder.rmdir()
@@ -838,16 +862,19 @@ class Desktop:
         self.stop.clear()
         self.running = True
         self.task_summary.set(("离线体验" if sample else "本次任务") + "   " + task[:85] +
-                              "\n文件   " + ("临时示例" if sample else file[:75]))
+                              "\n读取   " + ("临时示例" if sample else (file[:75] or "整个项目") + " · " + permission))
         self.launcher.configure(state="disabled")
+        self.permission_box.configure(state="disabled")
+        self.undo_btn.configure(state="disabled")
         self.log.configure(state="normal")
         self.log.delete("1.0", "end")
         self.log.configure(state="disabled")
-        self.message.set("本次配置已锁定，修改只影响下次运行")
-        self.status.set("准备中")
+        self.message.set("离线体验 · 无模型费用" if sample else "正在读取项目 · " + permission)
+        self.status.set("准备中" if sample else "正在索引")
         self.proof.set("无本地实测")
 
         def worker():
+            policy = None
             try:
                 report = Report(self.path, task, sample, zh=True)
                 report.configure(models, not sample)
@@ -857,19 +884,39 @@ class Desktop:
                     from .folder import example
                     example(report, rounds=rounds)
                 else:
+                    from .workflow import git
+                    from .folder import syntax_check
+                    tracked = None if portable else {os.fsdecode(p) for p in git(root, "ls-files", "-z").split(b"\0")}
+                    project = access.Project(root, task, self.stop, files, tracked)
+                    policy = access.WritePolicy(permission, project, "" if built_in else check,
+                                                self.request_write, self.stop)
+                    report.mode = ("限定文件" if files else "项目按需读取") + " · " + permission
+                    report.access = project.events.copy()
+                    report.save()
+                    if not project.views and not budget.extra_limit:
+                        raise Halt("未匹配文件，请开启补读或补充任务关键词。未调用模型。")
+                    def local_test():
+                        changed = list(policy.backup[1])
+                        return syntax_check(root, changed, access.MAX_TOTAL, allow_text=True)
+                    local_test.label = "内置检查 · Python / JSON / TOML 语法，其他仅检查非空文本，未做功能测试"
                     ask = Exchange(files, report, budget, self.stop, folder=portable, memory=memory, compact=True,
-                                   planning=planning)
-                    run(root, task, models, verify, report, ask, selected=files if portable else None)
+                                   planning=planning, policy=policy)
+                    run(root, task, models, local_test if built_in else verify, report, ask,
+                        selected=project if portable else None)
                     if keep:
                         remember(report, root)
+            except Halt as exc:
+                report.finish(False, str(exc))
             except Exception as exc:
                 self.events.put(("error", type(exc).__name__))
             finally:
-                self.events.put(("end",))
+                self.events.put(("end", policy.backup if policy else None))
         threading.Thread(target=worker).start()
 
     def post(self, report):
         entries = [("任务", report.task, "heading")]
+        if report.access:
+            entries.append((report.mode, "\n".join(report.access), "heading"))
         proof = "无本地实测"
         uncertain = False
         total = 0
@@ -881,6 +928,8 @@ class Desktop:
                     proof = "本地验证 · 退出码 " + result.split()[-1]
                     if notes[0].startswith("Syntax only"):
                         proof += "  ·  仅语法"
+                    if notes[0].startswith("内置检查"):
+                        proof += "  ·  仅语法或文本检查"
                 elif report.status == "Running":
                     proof = "本地验证中 · 暂无退出码"
                 else:
@@ -948,6 +997,15 @@ class Desktop:
                     self.errors[provider] = error
                 if self.lookup and self.lookup[0] == provider:
                     self.lookup[1]()
+            elif kind == "approve":
+                reply, args = data
+                approved = False
+                try:
+                    if not self.stop.is_set():
+                        self.status.set("等待写入批准")
+                        approved = self.approve_dialog(*args)
+                finally:
+                    reply.put(approved)
             elif kind == "board":
                 status, info, entries, proof = data
                 self.proof.set(proof)
@@ -966,9 +1024,85 @@ class Desktop:
             elif kind == "end":
                 self.running = False
                 self.launcher.configure(state="normal")
+                if data[0]:
+                    self.backup = data[0]
+                self.undo_btn.configure(state="normal" if self.backup else "disabled")
+                self.permission_box.configure(state="readonly")
+                if self.permission.get() == access.FULL:
+                    self.permission.set(access.ASK)
                 if self.status.get() != "运行异常":
-                    self.message.set("本次运行已结束，请检查报告与本地文件")
+                    self.message.set("已写入，本窗口可撤销上次修改" if data[0] else "本次未修改项目文件")
         self.root.after(100, self.poll)
+
+    def request_write(self, *args):
+        reply = queue.Queue()
+        self.events.put(("approve", reply, args))
+        return reply.get()
+
+    def approve_dialog(self, root, before, after, reasons, command):
+        win = tk.Toplevel(self.root, bg=WHITE)
+        win.title("RelayProof · 批准修改")
+        win.transient(self.root)
+        win.geometry(f"{min(860, self.root.winfo_screenwidth()-50)}x{min(630, self.root.winfo_screenheight()-100)}")
+        win.minsize(560, 380)
+        approved = False
+        def decide(allow=False):
+            nonlocal approved
+            approved = allow
+            win.destroy()
+        win.protocol("WM_DELETE_WINDOW", decide)
+        win.bind("<Escape>", lambda _: decide())
+        self.label(win, f"允许修改这 {len(before)} 个文件吗？", 14, INK, True).pack(anchor="w", padx=18, pady=(14, 3))
+        self.label(win, str(root), 9, MUTED, False, 740).pack(anchor="w", padx=18)
+        line = tk.Frame(win, bg=BG, padx=14, pady=10)
+        line.pack(side="bottom", fill="x")
+        self.button(line, "批准写入" if not command else "批准写入并运行命令",
+                    lambda: decide(True), GREEN).pack(side="right")
+        reject = self.button(line, "拒绝修改", decide)
+        reject.pack(side="right", padx=8)
+        self.label(line, "拒绝会停止本次任务。已调用的模型可能计费。", 9, MUTED, False, 320).pack(side="left")
+        body = ScrolledText(win, wrap="char", relief="flat", bg="#f6f8fb", fg=INK,
+                            font=(self.font, 10), padx=10, pady=8)
+        body.pack(fill="both", expand=True, padx=16, pady=12)
+        for tag, color, bg in [("add", "#055b4a", "#dcf9eb"), ("remove", "#a32b21", "#ffe5e1"),
+                               ("file", "#0e4294", "#dbe9ff"), ("risk", "#9a410a", "#fff0db")]:
+            body.tag_config(tag, foreground=color, background=bg)
+        if reasons:
+            body.insert("end", "需审批 · " + "、".join(reasons) + "\n", "risk")
+        if command:
+            body.insert("end", "自定义命令将以本机权限运行，可能影响项目之外的文件，无法随修改撤销。\n"
+                        + command + "\n", "risk")
+        for name, old in before.items():
+            body.insert("end", "\n  " + name + "  \n", "file")
+            diff = difflib.unified_diff(old.splitlines(True), after[name].splitlines(True), lineterm="")
+            for part in list(diff)[2:]:
+                tag = "add" if part.startswith("+") else "remove" if part.startswith("-") else ""
+                text = part.replace("\r\n", "\n")
+                if not text.endswith("\n"):
+                    text += "\n" if text.startswith("@@") else "  [无末尾换行]\n"
+                body.insert("end", text, tag)
+        body.configure(state="disabled")
+        win.grab_set()
+        reject.focus_set()
+        win.wait_window()
+        return approved
+
+    def undo(self):
+        if not self.backup or self.running:
+            return
+        root, before, _ = self.backup
+        if not messagebox.askyesno("撤销上次修改", f"恢复以下文件的写入前内容？\n{root}\n" +
+                                    "\n".join(before) + "\n仅撤销程序写入，验证命令的副作用不会撤销。", parent=self.root):
+            return
+        try:
+            access.undo(self.backup)
+        except (OSError, Halt) as exc:
+            self.message.set(str(exc) if isinstance(exc, Halt) else "撤销失败，请检查文件权限。")
+            return
+        self.backup = None
+        self.undo_btn.configure(state="disabled")
+        self.message.set("已撤销上次写入。原报告记录的是撤销前结果。")
+        self.proof.set("文件已恢复 · 如需验证请重新运行")
 
     def cancel(self):
         if self.running:

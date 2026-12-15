@@ -110,7 +110,7 @@ def run(root: Path, task: str, models: dict, verify: list[str], report: Report, 
     try:
         if selected is not None:
             from .folder import Folder
-            scope = Folder(root, selected)
+            scope = selected if isinstance(selected, Folder) else Folder(root, selected)
             with scope.lock():
                 return _stages(root, task, models, verify, report, ask, scope.snapshot)
         with exclusive_run(root):

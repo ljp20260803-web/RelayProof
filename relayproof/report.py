@@ -50,6 +50,7 @@ class Report:
         self.cost = ""
         self.planning_result = ""
         self.skipped = set()
+        self.access = []
         self.on_update = None
         print(f"RelayProof  /  {self.task}", flush=True)
 
@@ -88,7 +89,8 @@ class Report:
             a = usage.get("input_tokens", usage.get("prompt_tokens"))
             b = usage.get("output_tokens", usage.get("completion_tokens"))
             if type(a) is int and type(b) is int and a >= 0 and b >= 0:
-                step["tokens"] = (a, b)
+                prev = step["tokens"] or (0, 0)
+                step["tokens"] = (prev[0]+a, prev[1]+b)
 
     def has_reply(self):
         return bool(self.steps[self.current]["notes"])
@@ -186,6 +188,7 @@ class Report:
 <div class="totals"><small>{tr("Reported tokens", "已报告的 Token 用量")} · {len(counts)}/{len(slots)-1}</small>
 <strong>{tokens}</strong>{cost}<small>{tr("Requested model IDs shown. Local report only.", "显示请求的模型 ID · 报告仅保存在本地")}</small></div></aside>
 <section><h2>{tr("Task", "本次任务")}</h2><h1>{esc(self.task)}</h1>
+{''.join('<small>' + esc(text) + '</small>' for text in self.access)}
 <div class="notice {tone}"><em>{tr(self.status)}</em><span>{esc(message)}</span>
 <time>{now-self.started:.1f}s</time></div>
 {decision}<h2>{tr("Public handoffs & checks", "公开发言与验证记录")}</h2>{''.join(cards)}</section></main></body></html>"""

@@ -25,6 +25,24 @@ class Budget:
     tokens: int = 0
     calls: int = 0
     skipped: int = 0
+    extra: int = 0
+    extra_limit: int = 0
+
+    def allow_reads(self, count):
+        if type(count) is not int or not 0 <= count <= 5:
+            raise Halt("补读次数应为 0 至 5。")
+        if sum(self.rates.values()) + count * max(self.rates.values()) > self.cap:
+            raise Halt("含补读的预计费用超出预算，请减少补读次数或调整上限。")
+        self.extra_limit = count
+
+    def reserve_read(self, slot):
+        if (self.extra >= self.extra_limit or not self.calls or
+                tuple(self.rates)[self.calls + self.skipped - 1] != slot):
+            raise Halt("已到补读调用上限。")
+        if self.limit and self.tokens >= self.limit:
+            raise Halt("Reported token limit reached. No further calls.")
+        self.spent += self.rates[slot]
+        self.extra += 1
 
     @classmethod
     def create(cls, cap, rates, limit=0, slots=None):
@@ -67,4 +85,5 @@ class Budget:
             raise Halt("Reported tokens exceeded the limit. No further calls.")
 
     def label(self):
-        return f"{self.spent:f} / {self.cap:f}  ·  {self.calls}/{len(self.rates)}"
+        return (f"{self.spent:f} / {self.cap:f}  ·  "
+                f"{self.calls+self.extra}/{len(self.rates)+self.extra_limit}")
