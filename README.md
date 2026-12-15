@@ -6,13 +6,15 @@ RelayProof runs a four-stage code change with direct API connections or the opti
 
 [![Cross-platform checks](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml/badge.svg)](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml)
 
-## Windows and Linux · 0.7.0
+## Linux 1.0.0 · x86-64
 
-[Windows x64](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.7.0/RelayProof-Windows-x64.exe) · [Linux x86-64](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.7.0/RelayProof-Linux-x86_64.tar.gz) · [Checksums](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.7.0/SHA256SUMS.txt)
+[Download Linux installer](https://github.com/ljp20260803-web/RelayProof/releases/download/v1.0.0/RelayProof-Linux-1.0.0-x86_64.run) · [SHA-256](https://github.com/ljp20260803-web/RelayProof/releases/download/v1.0.0/SHA256SUMS.txt) · [Windows 0.7.0](https://github.com/ljp20260803-web/RelayProof/releases/tag/v0.7.0)
 
-The desktop builds include Python, Tk and a CA bundle. Windows builds are unsigned. For Linux, extract the archive and launch `./RelayProof` on a graphical desktop with an X11 display or XWayland. The Linux build targets Ubuntu 22.04 or compatible newer glibc systems. The desktop interface is currently in Chinese.
+Run `sh ./RelayProof-Linux-1.0.0-x86_64.run` as your desktop user. This build includes Python and Qt and targets Ubuntu 22.04 or compatible systems with X11 or XWayland. Add your own API credentials under **API 平台连接**. To run from source with Python 3.11+ and Tk, use `python -m pip install '.[qt,portable]'` followed by `relayproof gui`.
 
-### Multiple models per stage
+Open a recent chat in the sidebar or preview up to 12 recent turns from a local Codex or Antigravity task. Review the context being sent separately from the history you see. Enable **保存到本机** to keep a chat across restarts.
+
+### Classic Tk interface (set `RELAYPROOF_UI=tk`)
 
 Desktop users can look up local Codex titles and saved RelayProof tasks with **按名称选任务**. This copies a title and directory only. Add the actual instructions. No Codex chat transcript is read. Use **＋** to add another model to any stage and **－** to remove an extra row. The count button opens a separate directory search. **保存组合** saves the selected providers and model IDs locally for next launch.
 
@@ -47,7 +49,7 @@ The desktop accepts an optional encrypted `RelayProof.rpk` beside the executable
 3. Choose a folder. Explicit file selection is required in 0.6.0 and optional in 0.7.0. Manually selected UTF-8 files are shared in full, up to 48,000 bytes total. Each executor can propose up to 16 exact replacements. RelayProof validates every edit before writing.
 4. The built-in check parses Python, JSON and TOML. In 0.7.0 other formats get a nonempty text check only. To run functional tests, replace it with your own trusted verification command. See **公开发言与执行结果** to inspect what each role returned.
 
-The desktop defaults to session-only keys. Optional storage uses per-user Windows DPAPI or Linux Secret Service via `secret-tool`. On Linux install your distribution's libsecret tools and unlock a keyring for persistence, then use **读取已保存**. If unavailable, use session-only mode. Provider keys can also be supplied through environment variables. No keys ship with these builds.
+The desktop defaults to session-only keys. Optional storage uses per-user Windows DPAPI or Linux Secret Service via `secret-tool`. On Linux install your distribution's libsecret tools and unlock a keyring for persistence. The Qt workspace automatically loads saved keys at startup and preserves existing environment variables. Use **读取已保存** to retry after unlocking. If unavailable, use session-only mode. Provider keys can also be supplied through environment variables. No keys ship with these builds.
 
 **在本机保存本次协作** opts into saving a report and summary under the user profile. Reports may contain source and prompts. Without this option the report stays in a temporary directory until cleaned up. **上次协作** previews the latest saved summary for the same directory. Review and edit it before choosing to send it with the next task. No automatic history upload.
 
@@ -60,7 +62,7 @@ With the Python package installed, `--folder --file path` enables selected-file 
 Install the wheel from [Releases](https://github.com/ljp20260803-web/RelayProof/releases/tag/v0.3.0) with `python -m pip install ./relayproof-0.3.0-py3-none-any.whl` or run `python -m pip install .` from a checkout. Launch **`relayproof gui`**. Python with Tk is required for the optional desktop app. The CLI works without Tk. The desktop labels are currently in Chinese.
 
 1. Choose a clean Git repository and one tracked UTF-8 file. Enter a task and a trusted verification command as a JSON array, for example `["python", "-B", "check.py"]`.
-2. Choose a provider and model for each role. Type part of an ID and open the dropdown to filter. Model catalog visibility does not guarantee access. Codex uses the local CLI catalog and STA1N reads its public pricing catalog. Other providers need an environment key to fetch models. Manual IDs are supported.
+2. Choose a provider and model for each role. Type part of an ID and open the dropdown to filter. Model catalog visibility does not guarantee access. The desktop uses API providers for execution. Codex is available as a local conversation source. Model lists use each provider’s authenticated account endpoint. Qt keeps a private local cache for up to seven days, retries transient list failures once and discards cached results on authorization errors. Manual IDs are supported.
 3. Enter an estimated flat rate for each call, in **one consistent unit**, plus the run ceiling. Confirm the files and command. Watch the public replies and verification result in the same window. Stop blocks later requests after the current step finishes. It does not roll back edits.
 
 ### A real cross-provider run
@@ -91,13 +93,11 @@ relayproof run "Fix clamp in clamp.py for an inclusive range with low <= high. O
 
 ### Select providers per role
 
-With `--file`, supply a model ID or `provider:ID` for each role. For example, use `--refine-model claude:YOUR_ID --review-model gemini:YOUR_ID`. Use only IDs your provider enables. `--team` requires two or more distinct requested IDs. Keys come from environment variables. Never put them in the task or a tracked file.
+With `--file`, supply a model ID or `provider:ID` for each role. For example, use `--refine-model sta1n:YOUR_ID --review-model aliyun:YOUR_ID`. Use only IDs your provider enables. `--team` requires two or more distinct requested IDs. Keys come from environment variables. Never put them in the task or a tracked file.
 
 | Prefix | Credential | Protocol |
 | --- | --- | --- |
 | `codex:` or no prefix | Codex CLI login | Ephemeral, read-only CLI in a temporary directory |
-| `gemini:` | `GEMINI_API_KEY` | [Chat Completions](https://ai.google.dev/gemini-api/docs/openai) |
-| `claude:` | `ANTHROPIC_API_KEY` | [Compatibility API](https://platform.claude.com/docs/en/api/openai-sdk) |
 | `deepseek:` | `DEEPSEEK_API_KEY` | [Chat Completions](https://api-docs.deepseek.com/) |
 | `openai:` | `OPENAI_API_KEY` | Responses API |
 | `sta1n:` | `STA1N_API_KEY` | Streaming Chat Completions with a stop event and DONE marker |

@@ -6,13 +6,48 @@ RelayProof 把一次代码修改分成规划、润色、执行、检查四步。
 
 [![跨平台测试](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml/badge.svg)](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml)
 
-## Windows 和 Linux 独立版 · 0.7.0
+## Linux 1.0.0 · x86-64
 
-[Windows x64](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.7.0/RelayProof-Windows-x64.exe) · [Linux x86-64](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.7.0/RelayProof-Linux-x86_64.tar.gz) · [校验值](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.7.0/SHA256SUMS.txt)
+[下载 Linux 安装包](https://github.com/ljp20260803-web/RelayProof/releases/download/v1.0.0/RelayProof-Linux-1.0.0-x86_64.run) · [校验值](https://github.com/ljp20260803-web/RelayProof/releases/download/v1.0.0/SHA256SUMS.txt) · [安装与打包说明](linux/README.zh-CN.md) · [Windows 0.7.0](https://github.com/ljp20260803-web/RelayProof/releases/tag/v0.7.0)
 
-Windows 直接运行 EXE，当前版本未签名。Linux 解压后在图形桌面运行 `./RelayProof`。Linux 包在 Ubuntu 22.04 构建，面向兼容的 glibc 环境，需 X11 或 XWayland。两个桌面包均内置 Python、Tk 与证书。使用普通文件夹及内置检查时无需安装 Codex、Git 或额外的 Python。
+在 Linux 图形桌面中运行 `sh ./RelayProof-Linux-1.0.0-x86_64.run`。安装包内置 Python 和 Qt。首次使用请在 **API 平台连接** 中配置自己的密钥。源码用户可运行 `python -m pip install '.[qt,portable]'`，再执行 `relayproof gui`，需要 Python 3.11+ 和 Tk。
 
-### 按任务名选择，按阶段添加模型
+### 继续对话
+
+从左侧 **历史协作** 打开最近的对话即可接着输入。要在重启后保留记录，请勾选 **保存到本机**。打开已有任务时可以先回看最近的聊天。展开 **发送上下文** 能检查实际发送的内容。
+
+1. 首页选 **单模型接着干**，点主力模型卡更换平台和模型。未选择项目时可以直接问答。需要改代码时请先选择项目，核对可读范围、写入权限和验证方式。
+2. 左侧点 **反重力任务** 或 **Codex 任务**，按任务名称或曾用名搜索。也可以在 **按名称选任务** 里切换来源。打开列表只查询索引、日志是否存在和本机历史摘要。勾选 **显示反重力分支** 可单独预览分支。
+3. 点选一条任务会在本机预览最近 12 轮。点 **编辑上下文** 可检查和修改实际带入内容，上限可选 2,000、4,000 或 8,000 字。超长记录只扫描首尾共 4 MiB，轮数按读到的用户消息统计。**带入此会话接着干** 会同时选中原项目，缺少目录时可从已知项目按名称关联。**仅带入目录** 会清空旧任务和上下文。没有本地正文时无法恢复聊天。带入不会写回官方对话，同一项目的文件改动会共享。请检查敏感信息，运行前会确认发送范围。
+   运行页上方可展开已确认的接力前情。点 **发送上下文** 可核对每次请求的文件名、大小、目录索引、接力内容大小和平台报告的 Token。文件正文按 UTF-8 计量，完整提示还包括任务、指令和格式字符。字节和 Token 没有固定换算比例。
+4. 使用 **Ctrl+Enter** 继续追问。切换模型时保留当前会话，发送最近约 24,000 字的对话、确认过的接力内容及允许读取的项目内容。每轮最多追加读取三次。单次追问和复审分别使用本轮预算。返回首页会结束当前会话。
+5. 写入前默认请求批准。自动批准会拦截风险操作，完全访问跳过审批。默认仅对改动的 Python、JSON、TOML 文件检查语法。其他文件可配置本机验证命令。验证失败不会撤销已写入的改动，可以追问修复。**交给多模型复审** 会发送任务、近期要求、累计差异及验证记录给独立模型，不会重新执行修改。
+
+命令行在当前项目目录运行单轮任务。请先配置对应平台的凭据。
+
+```sh
+python3 -m relayproof run "解释项目入口" --single --model openai:gpt-4.1-mini
+python3 -m relayproof run "修复边界条件" --single --model openai:gpt-4.1-mini --access ask --read-kb 200 --verify python3 -B -m unittest discover -s tests
+```
+
+用 `--file` 限定读取范围，可重复指定。单模型可用 `--no-verify` 关闭自动验证，仍会按权限处理写入。自定义验证命令放在参数末尾，以当前用户权限运行。
+
+### 把工作交回 Codex 或反重力
+
+完成一轮后，点运行页右上角 **交回官方**。查看本次任务、执行摘要、累计文件改动、验证结果及未解决问题，补充下一步并检查敏感内容。生成交接记录只用本机数据，没有额外模型请求。
+
+- 选 **写入 RELAY_HANDOFF.md 并复制提示词**，回到使用同一项目目录的官方对话，粘贴并发送提示词。若原对话使用另一份检出目录，请先核对文件改动是否同步。
+- 已有文件默认覆盖，也可把新记录放在顶部。Git 项目默认将交接文件加入本机忽略规则，已被 Git 跟踪的文件不能靠忽略规则隐藏。
+- 选 **仅复制内容** 可以直接粘贴到原聊天中，不写入磁盘。交接文本不会自动发送，也不会写回官方聊天数据库。
+- 下次打开该项目，点 **预览并接力** 可重新载入。根目录的 RELAY_HANDOFF.md 不会作为普通项目文件自动发给模型。
+
+### 推理强度
+
+在模型选择框中为不同角色设置默认、低、中、高或超高，点 **保存组合** 保存各角色档位。单模型可以在首页和追问区直接更改。默认不传推理参数。超高在兼容聊天接口上按高档发送，接口不支持时请选择默认。提高输出上限可能增加用量，仍受模型自身限制。
+
+命令行可在验证命令前加 `--effort high --export-handoff`。导出会覆盖项目根目录的 RELAY_HANDOFF.md，并在终端显示交接提示词。可用档位为 default、low、medium、high、xhigh。
+
+### 经典 Tk 界面（设置环境变量 `RELAYPROOF_UI=tk`）
 
 点击 **按名称选任务** 搜索本机 Codex 任务标题、曾用名和已保存的 RelayProof 任务。选择后只带入名称和目录，请填写本次要求。此操作不读取 Codex 聊天正文。原聊天中的要求需要自行补充。
 
@@ -62,7 +97,7 @@ Windows 直接运行 EXE，当前版本未签名。Linux 解压后在图形桌�
 3. 选择项目目录。0.6.0 需选择文件，0.7.0 默认按需读取。手动限定的 UTF-8 文件总计不超过 48,000 字节，原文会发给所选模型。每位执行者一次最多提出 16 处精确替换。
 4. **内置检查**支持 Python、JSON、TOML 语法，0.7.0 对其他格式只检查非空文本。需要验证功能时，请改填可信命令，例如 `python -B check.py`。建议使用隔离环境。
 
-默认仅会话内使用密钥。可选保存方式为 Windows 当前用户 DPAPI 或 Linux 系统密钥环。Linux 需要安装提供 `secret-tool` 的 libsecret 工具并解锁密钥环，然后选择 **读取已保存**。没有系统密钥环仍可使用会话模式。发布包不含任何账号和密钥。
+默认仅会话内使用密钥。可选保存方式为 Windows 当前用户 DPAPI 或 Linux 系统密钥环。Linux 需要安装提供 `secret-tool` 的 libsecret 工具并解锁密钥环。Qt 启动时会自动载入已保存的密钥，已有环境变量优先。解锁后可点击 **读取已保存** 重试。没有系统密钥环仍可使用会话模式。发布包不含任何账号和密钥。
 
 勾选 **在本机保存本次协作** 后，程序把报告和摘要存入用户目录。报告可能包含源码和任务内容。未勾选时，报告仅写入临时目录，保留至清理。选择 **上次协作** 可预览同目录最近一次已保存的摘要，编辑并确认后才会发送给下一次任务。
 
@@ -73,7 +108,7 @@ Windows 直接运行 EXE，当前版本未签名。Linux 解压后在图形桌�
 从[发布页](https://github.com/ljp20260803-web/RelayProof/releases/tag/v0.3.0)下载后执行 `python -m pip install ./relayproof-0.3.0-py3-none-any.whl`，或在仓库根目录执行 `python -m pip install .`。运行 **`relayproof gui`** 打开中文窗口。桌面功能需要带 Tk 的 Python，命令行不依赖 Tk。
 
 1. 选择干净的 Git 仓库和一个已跟踪的 UTF-8 文件。填写任务及可信的验证命令，格式为 JSON 数组，例如 `["python", "-B", "check.py"]`。
-2. 按角色选择平台，输入关键词后展开列表筛选模型，也可手动输入模型 ID。Codex 读取本机 CLI 目录，STA1N 读取公开价格目录。其他平台读取目录需要相应环境变量。目录可见性并不保证调用权限。
+2. 按角色选择平台，输入关键词后展开列表筛选模型，也可手动输入模型 ID。桌面端通过 API 平台运行模型，Codex 仅作为本机会话来源。各平台使用已载入的密钥读取账号目录。Qt 会在本机缓存模型列表七天。临时网络故障只会重试一次目录查询，认证失败时会清除该平台的缓存。目录可见性并不保证调用权限。
 3. 用同一单位填写每次调用的预估费用和总上限。确认后可在同一窗口查看每个角色的公开发言和检查结果。点击停止会阻止后续请求，当前步骤会先完成，已写入的改动会保留。
 
 ### 跨厂商实测
@@ -104,13 +139,11 @@ relayproof run "修复 clamp.py 中闭区间的取值逻辑，假定 low <= high
 
 ### 按角色选择平台
 
-指定 `--file` 后，模型可用 `平台:模型ID` 格式，例如 `--refine-model claude:你的模型ID --review-model gemini:你的模型ID`。开启 `--team` 要求至少两个不同的模型 ID。请只通过环境变量提供接口密钥。
+指定 `--file` 后，模型可用 `平台:模型ID` 格式，例如 `--refine-model sta1n:你的模型ID --review-model aliyun:你的模型ID`。开启 `--team` 要求至少两个不同的模型 ID。请只通过环境变量提供接口密钥。
 
 | 平台前缀 | 认证方式 |
 | --- | --- |
 | `codex:` 或无前缀 | Codex CLI 登录账号，在临时目录使用只读模式 |
-| `gemini:` | `GEMINI_API_KEY` |
-| `claude:` | `ANTHROPIC_API_KEY` |
 | `deepseek:` | `DEEPSEEK_API_KEY` |
 | `openai:` | `OPENAI_API_KEY` |
 | `sta1n:` | `STA1N_API_KEY`，使用流式请求，缺少结束标记会停止 |

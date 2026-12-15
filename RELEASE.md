@@ -1,19 +1,17 @@
-### 0.7.0 · 项目读取和写入审批
+# RelayProof Linux 1.0.0
 
-选好项目和任务即可开始。模型可以按需查找文件、搜索内容和补读指定行。默认先给你看修改对比，批准后才写入。另有「帮我批准」和单次任务的「完全访问权限」。在同一窗口可以撤销最近一次写入。
+- 从侧栏继续最近的聊天，或者打开 Codex、反重力任务，回看最近 12 轮消息。发送前可以单独核对和编辑上下文。
+- 修复短消息气泡被拉高的问题，长消息可自动换行。支持切换模型和调整推理强度。
+- 改进模型目录的代理连接、重试和本地缓存。生成请求只在确认尚未发送的握手失败时重试。
+- 在项目中按需读取文件，默认先审阅差异再批准写入。请确认发送范围，慎用自定义验证命令。
 
-开始后会向所选服务发送任务、部分路径和相关文件片段。补读默认最多增加 2 次模型调用，可设置 0–5 次。敏感项目请先限定文件。内置检查对 Python、JSON 和 TOML 验证语法，对其他文件仅检查非空文本。附带报告为历史示例。
+**Linux x86-64** · 下载同一发行版的 `.run` 和 `SHA256SUMS.txt`，在下载目录执行以下命令。普通桌面用户即可安装，无需 sudo。公开版不附带 API 密钥。
 
-Models can search the selected project and request relevant excerpts. The default mode asks for approval of the combined diff before writing. Smart and single-run full access modes are optional. Undo is available in the same window while files remain unchanged. The default limit allows up to two extra provider calls for lookups.
+```sh
+sha256sum -c SHA256SUMS.txt
+sh ./RelayProof-Linux-1.0.0-x86_64.run
+```
 
-### 独立桌面版 · Standalone desktop
+[中文使用说明](https://github.com/ljp20260803-web/RelayProof/blob/v1.0.0/linux/README.zh-CN.md) · [Windows 旧版 0.7.0](https://github.com/ljp20260803-web/RelayProof/releases/tag/v0.7.0)
 
-- **Windows x64** — download and run `RelayProof-Windows-x64.exe`. This community build is unsigned.
-- **Linux x86-64** — extract `RelayProof-Linux-x86_64.tar.gz` and run `./RelayProof` in a graphical session. Built on Ubuntu 22.04. The desktop requires a display and compatible system libraries.
-- **Python** — install the wheel with Python 3.11+ and Tk, then run `relayproof gui`. The desktop UI is in Chinese.
-
-Use **离线体验** for a local scripted demo. Use **API 连接** to add your own key. OpenAI requests use the Responses API with storage disabled. No Codex CLI, Git or separate Python installation is needed for the native folder workflow with built-in syntax checks. Codex CLI and Git verification remain optional.
-
-Start only in projects you can share with all selected providers. Use 限定文件 to restrict access. The built-in check parses Python, JSON and TOML without executing them. A custom verification command runs with local permissions and needs its own tools. Use trusted, isolated projects. User-supplied estimates cannot cap the provider's actual bill.
-
-[中文指南](https://github.com/ljp20260803-web/RelayProof/blob/v0.7.0/README.zh-CN.md) · [English](https://github.com/ljp20260803-web/RelayProof/blob/v0.7.0/README.md)
+Linux desktop release for x86-64, built on Ubuntu 22.04. Resume chats from the sidebar, preview recent messages separately from the context sent to the model, and review proposed edits. Run the commands above in a graphical session and configure your own API keys.
