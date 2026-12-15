@@ -6,9 +6,13 @@ RelayProof 把一次代码修改分成规划、润色、执行、检查四步。
 
 [![跨平台测试](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml/badge.svg)](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml)
 
-## Linux 1.0.0 · x86-64
+## Windows & Linux 1.0.0 · x86-64
 
-[下载 Linux 安装包](https://github.com/ljp20260803-web/RelayProof/releases/download/v1.0.0/RelayProof-Linux-1.0.0-x86_64.run) · [校验值](https://github.com/ljp20260803-web/RelayProof/releases/download/v1.0.0/SHA256SUMS.txt) · [安装与打包说明](linux/README.zh-CN.md) · [Windows 0.7.0](https://github.com/ljp20260803-web/RelayProof/releases/tag/v0.7.0)
+[下载 Windows x64 免安装版](https://github.com/ljp20260803-web/RelayProof/releases/download/v1.0.0/RelayProof-Windows-1.0.0-x64.exe) · [Windows 校验值](https://github.com/ljp20260803-web/RelayProof/releases/download/v1.0.0/SHA256SUMS-Windows.txt)
+
+双击 `RelayProof-Windows-1.0.0-x64.exe` 即可启动，无需另装 Python 或 Qt。首次使用请在 **API 平台连接** 添加自己的密钥。选择保存密钥时，程序使用当前 Windows 帐户的 DPAPI 加密。
+
+[下载 Linux 安装包](https://github.com/ljp20260803-web/RelayProof/releases/download/v1.0.0/RelayProof-Linux-1.0.0-x86_64.run) · [Linux 校验值](https://github.com/ljp20260803-web/RelayProof/releases/download/v1.0.0/SHA256SUMS.txt) · [安装与打包说明](linux/README.zh-CN.md)
 
 在 Linux 图形桌面中运行 `sh ./RelayProof-Linux-1.0.0-x86_64.run`。安装包内置 Python 和 Qt。首次使用请在 **API 平台连接** 中配置自己的密钥。源码用户可运行 `python -m pip install '.[qt,portable]'`，再执行 `relayproof gui`，需要 Python 3.11+ 和 Tk。
 

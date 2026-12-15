@@ -6,9 +6,13 @@ RelayProof runs a four-stage code change with direct API connections or the opti
 
 [![Cross-platform checks](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml/badge.svg)](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml)
 
-## Linux 1.0.0 · x86-64
+## Windows & Linux 1.0.0 · x86-64
 
-[Download Linux installer](https://github.com/ljp20260803-web/RelayProof/releases/download/v1.0.0/RelayProof-Linux-1.0.0-x86_64.run) · [SHA-256](https://github.com/ljp20260803-web/RelayProof/releases/download/v1.0.0/SHA256SUMS.txt) · [Windows 0.7.0](https://github.com/ljp20260803-web/RelayProof/releases/tag/v0.7.0)
+[Download Windows x64 executable](https://github.com/ljp20260803-web/RelayProof/releases/download/v1.0.0/RelayProof-Windows-1.0.0-x64.exe) · [Windows SHA-256](https://github.com/ljp20260803-web/RelayProof/releases/download/v1.0.0/SHA256SUMS-Windows.txt)
+
+Double-click `RelayProof-Windows-1.0.0-x64.exe` to launch the app. Python and Qt are bundled. Add your own keys under **API 平台连接**. Saved keys are protected with Windows DPAPI for the current user.
+
+[Download Linux installer](https://github.com/ljp20260803-web/RelayProof/releases/download/v1.0.0/RelayProof-Linux-1.0.0-x86_64.run) · [Linux SHA-256](https://github.com/ljp20260803-web/RelayProof/releases/download/v1.0.0/SHA256SUMS.txt)
 
 Run `sh ./RelayProof-Linux-1.0.0-x86_64.run` as your desktop user. This build includes Python and Qt and targets Ubuntu 22.04 or compatible systems with X11 or XWayland. Add your own API credentials under **API 平台连接**. To run from source with Python 3.11+ and Tk, use `python -m pip install '.[qt,portable]'` followed by `relayproof gui`.
 
