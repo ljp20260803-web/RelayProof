@@ -1,8 +1,10 @@
-### 0.6.0 · 多轮规划
+### 0.7.0 · 项目读取和写入审批
 
-默认两轮，首轮独立提案，第二轮交叉评议。可改为节省一轮、深度三轮或自定义 1 至 99 轮。全员明确赞成同一份完整方案时，自动跳过余下规划调用。后续复核、执行、验证和检查保持不变。启动前会显示最多调用次数和费用预估，离线体验可演示多轮协作。
+选好项目和任务即可开始。模型可以按需查找文件、搜索内容和补读指定行。默认先给你看修改对比，批准后才写入。另有「帮我批准」和单次任务的「完全访问权限」。在同一窗口可以撤销最近一次写入。
 
-Two planning rounds by default, with one-round, three-round and custom modes. Explicit agreement on the same complete proposal ends planning early. The confirmation shows maximum calls and estimated cost. The included three-model HTML transcript predates this feature.
+开始后会向所选服务发送任务、部分路径和相关文件片段。补读默认最多增加 2 次模型调用，可设置 0–5 次。敏感项目请先限定文件。内置检查对 Python、JSON 和 TOML 验证语法，对其他文件仅检查非空文本。附带报告为历史示例。
+
+Models can search the selected project and request relevant excerpts. The default mode asks for approval of the combined diff before writing. Smart and single-run full access modes are optional. Undo is available in the same window while files remain unchanged. The default limit allows up to two extra provider calls for lookups.
 
 ### 独立桌面版 · Standalone desktop
 
@@ -12,6 +14,6 @@ Two planning rounds by default, with one-round, three-round and custom modes. Ex
 
 Use **离线体验** for a local scripted demo. Use **API 连接** to add your own key. OpenAI requests use the Responses API with storage disabled. No Codex CLI, Git or separate Python installation is needed for the native folder workflow with built-in syntax checks. Codex CLI and Git verification remain optional.
 
-Select only files you can share with all providers. The built-in check parses Python, JSON and TOML without executing them. A custom verification command runs with local permissions and needs its own tools. Use trusted, isolated projects. User-supplied estimates cannot cap the provider's actual bill.
+Start only in projects you can share with all selected providers. Use 限定文件 to restrict access. The built-in check parses Python, JSON and TOML without executing them. A custom verification command runs with local permissions and needs its own tools. Use trusted, isolated projects. User-supplied estimates cannot cap the provider's actual bill.
 
-[中文指南](https://github.com/ljp20260803-web/RelayProof/blob/v0.6.0/README.zh-CN.md) · [English](https://github.com/ljp20260803-web/RelayProof/blob/v0.6.0/README.md)
+[中文指南](https://github.com/ljp20260803-web/RelayProof/blob/v0.7.0/README.zh-CN.md) · [English](https://github.com/ljp20260803-web/RelayProof/blob/v0.7.0/README.md)

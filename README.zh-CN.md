@@ -6,15 +6,29 @@ RelayProof 把一次代码修改分成规划、润色、执行、检查四步。
 
 [![跨平台测试](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml/badge.svg)](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml)
 
-## Windows 和 Linux 独立版 · 0.6.0
+## Windows 和 Linux 独立版 · 0.7.0
 
-[Windows x64](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.6.0/RelayProof-Windows-x64.exe) · [Linux x86-64](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.6.0/RelayProof-Linux-x86_64.tar.gz) · [校验值](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.6.0/SHA256SUMS.txt)
+[Windows x64](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.7.0/RelayProof-Windows-x64.exe) · [Linux x86-64](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.7.0/RelayProof-Linux-x86_64.tar.gz) · [校验值](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.7.0/SHA256SUMS.txt)
 
 Windows 直接运行 EXE，当前版本未签名。Linux 解压后在图形桌面运行 `./RelayProof`。Linux 包在 Ubuntu 22.04 构建，面向兼容的 glibc 环境，需 X11 或 XWayland。两个桌面包均内置 Python、Tk 与证书。使用普通文件夹及内置检查时无需安装 Codex、Git 或额外的 Python。
 
 ### 按任务名选择，按阶段添加模型
 
-点击 **按名称选任务** 搜索本机 Codex 任务标题、曾用名和已保存的 RelayProof 任务。选择后只带入名称和目录，请填写本次要求，选取允许分享和修改的文件。此操作不读取 Codex 聊天正文，也不会发送请求。执行前可核对调用次数和文件大小。原聊天中的要求需要自行补充。
+点击 **按名称选任务** 搜索本机 Codex 任务标题、曾用名和已保存的 RelayProof 任务。选择后只带入名称和目录，请填写本次要求。此操作不读取 Codex 聊天正文。原聊天中的要求需要自行补充。
+
+### 0.7.0 · 项目读取和写入审批
+
+**开始协作** 后，程序在本地索引项目，向所选模型发送任务、部分路径、相关文件片段和公开发言。首批自动匹配最多 3 个文件，每份最多 4,000 字符。模型可以主动搜索，或按路径和行号补读，每次最多 4 份片段。补读后的模型请求会计费，整次协作默认最多增加 2 次，可设为 0–5。目录只展示部分路径，搜索覆盖整个可读范围。界面和本地报告会记录补读。不会自动上传整个项目。
+
+自动索引跳过常见凭据、隐藏目录（保留 .github）、链接、构建产物和超过 2 MB 的单个文件。仅传递 UTF-8 文本，缓存原文合计最多 12 MB。过滤无法识别所有机密，敏感项目请先点 **限定文件**。勾选 Git 核对时只读取跟踪文件。
+
+| 修改权限 | 写入行为 |
+| --- | --- |
+| 请求批准（默认） | 最后一名执行者完成草稿后，一次展示所有差异。拒绝后停止写入、验证及复审，已发生的模型调用仍可能收费。 |
+| 帮我批准 | 规则只自动放行小幅低风险文档和样式改动。代码、多文件或自定义命令需批准。 |
+| 完全访问权限 | 本次任务自动应用可读范围内的有效修改，随后恢复默认审批。不会授予模型系统管理员权限。 |
+
+每次写入前重新检查文件。窗口打开期间可以 **撤销上次修改**，仅在这些文件没有再次变化时恢复。自定义命令使用本机权限，副作用不在撤销范围内。
 
 每个阶段点 **＋** 添加模型，点 **－** 删除增补行。每行可以独立换平台。点 **选 · 数量** 搜索，普通下拉始终保留完整目录。**保存组合** 在本机保存模型和平台，下次打开自动恢复。**我的组合** 可随时恢复。预设会替换当前各行。请先确认所选模型支持文本请求。
 
@@ -37,7 +51,7 @@ Windows 直接运行 EXE，当前版本未签名。Linux 解压后在图形桌�
 
 配置 OpenAI 与 STA1N 后，点 **跨平台协作** 可填入四个角色。点 **仅 OpenAI** 可切回单一平台。右侧用不同颜色区分模型发言、实际改动和本机验证，顶部单独显示退出码。展开 **预算与估价** 可设置按次预估及 Token 上限。估价为 0 仍可能收费。开启 Token 限制后，接口用量缺失或输出为零会阻止后续请求。
 
-[下载本次实测报告](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.6.0/three-models.html) · [仓库副本](examples/three-models.html)。STA1N Gemini 4 Carbon High 提出计划，Claude Sonnet 5.5 指出手算不能充当实测，官方 GPT-4.1 mini 返回修改，程序写入文件并跑完 7 项断言，官方 GPT-4o mini 给出通过结论。报告保留各模型原话，包括不准确的陈述。每次请求按 1 个配额单位记录，不能推算账单。网关返回的 Gemini 名称省略了 High，Claude 输出用量为零。
+[下载本次实测报告](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.7.0/three-models.html) · [仓库副本](examples/three-models.html)。STA1N Gemini 4 Carbon High 提出计划，Claude Sonnet 5.5 指出手算不能充当实测，官方 GPT-4.1 mini 返回修改，程序写入文件并跑完 7 项断言，官方 GPT-4o mini 给出通过结论。报告保留各模型原话，包括不准确的陈述。每次请求按 1 个配额单位记录，不能推算账单。网关返回的 Gemini 名称省略了 High，Claude 输出用量为零。
 
 个人配置可使用与程序同目录的加密文件 `RelayProof.rpk`。已有三把密钥时优先使用现有值，否则启动时输入独立解锁码，仅在本次进程载入。请将配置与解锁码分开保管，切勿分享。公开包不含个人配置。
 
@@ -45,8 +59,8 @@ Windows 直接运行 EXE，当前版本未签名。Linux 解压后在图形桌�
 
 1. 点击 **离线体验**，用预设角色修改并检查一个临时 JSON 文件，无需账号。
 2. 点击 **API 连接**，选择平台并输入本人的密钥。默认使用 OpenAI 官方 Responses API，设置 `store: false`。API 费用独立于 ChatGPT 订阅，启动前请核对价格及模型权限。
-3. 选择项目目录和一个或多个 UTF-8 文件，总计不超过 48,000 字节。所选文件都会发送给所选模型服务，也都允许修改。每次最多 16 处精确替换，全部校验后才写入。默认只比较所选内容，需要完整工作区校验时勾选 Git。
-4. **内置语法检查**支持 Python、JSON、TOML，只验证语法。需要验证功能时，请改填可信命令，例如 `python -B check.py`。命令直接以本机权限在项目目录执行，依赖相应工具。建议使用隔离环境。窗口右侧能看到各角色公开回复、修改、验证和结论。
+3. 选择项目目录。0.6.0 需选择文件，0.7.0 默认按需读取。手动限定的 UTF-8 文件总计不超过 48,000 字节，原文会发给所选模型。每位执行者一次最多提出 16 处精确替换。
+4. **内置检查**支持 Python、JSON、TOML 语法，0.7.0 对其他格式只检查非空文本。需要验证功能时，请改填可信命令，例如 `python -B check.py`。建议使用隔离环境。
 
 默认仅会话内使用密钥。可选保存方式为 Windows 当前用户 DPAPI 或 Linux 系统密钥环。Linux 需要安装提供 `secret-tool` 的 libsecret 工具并解锁密钥环，然后选择 **读取已保存**。没有系统密钥环仍可使用会话模式。发布包不含任何账号和密钥。
 

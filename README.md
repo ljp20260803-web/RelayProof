@@ -6,15 +6,21 @@ RelayProof runs a four-stage code change with direct API connections or the opti
 
 [![Cross-platform checks](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml/badge.svg)](https://github.com/ljp20260803-web/RelayProof/actions/workflows/checks.yml)
 
-## Windows and Linux · 0.6.0
+## Windows and Linux · 0.7.0
 
-[Windows x64](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.6.0/RelayProof-Windows-x64.exe) · [Linux x86-64](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.6.0/RelayProof-Linux-x86_64.tar.gz) · [Checksums](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.6.0/SHA256SUMS.txt)
+[Windows x64](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.7.0/RelayProof-Windows-x64.exe) · [Linux x86-64](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.7.0/RelayProof-Linux-x86_64.tar.gz) · [Checksums](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.7.0/SHA256SUMS.txt)
 
 The desktop builds include Python, Tk and a CA bundle. Windows builds are unsigned. For Linux, extract the archive and launch `./RelayProof` on a graphical desktop with an X11 display or XWayland. The Linux build targets Ubuntu 22.04 or compatible newer glibc systems. The desktop interface is currently in Chinese.
 
 ### Multiple models per stage
 
-Desktop users can look up local Codex titles and saved RelayProof tasks with **按名称选任务**. This copies a title and directory only. Add the actual instructions and select shareable files. No Codex chat transcript is read. Use **＋** to add another model to any stage and **－** to remove an extra row. The count button opens a separate directory search. **保存组合** saves the selected providers and model IDs locally for next launch.
+Desktop users can look up local Codex titles and saved RelayProof tasks with **按名称选任务**. This copies a title and directory only. Add the actual instructions. No Codex chat transcript is read. Use **＋** to add another model to any stage and **－** to remove an extra row. The count button opens a separate directory search. **保存组合** saves the selected providers and model IDs locally for next launch.
+
+### Project access in the 0.7.0 desktop
+
+Starting a task shares the task, a partial path index, matching text excerpts and public handoffs with the chosen providers. The default scope is the project. Models can search and request up to four excerpts per lookup by path and line. Each follow-up costs another model call, with a shared limit of two by default (configurable from zero to five). Automatic indexing skips common secrets, links, generated folders and files over 2 MB. Local snapshots are limited to 12 MB. Filters can miss secrets. Use **限定文件** for a narrower scope.
+
+By default the app shows a combined diff before any project edit. Rejection stops the run before verification and review. Smart mode auto-approves only small, low-risk documentation and style edits. Full mode applies validated edits within scope for one run. Undo restores the latest write in the current window if files are unchanged. Custom commands run with local permissions and can have effects outside this scope that undo cannot reverse.
 
 ### Planning rounds
 
@@ -30,7 +36,7 @@ The **三平台 · 阿里云复审** preset uses a third credential for the fina
 
 Connect OpenAI and STA1N and select **跨平台协作** to fill all four roles. **仅 OpenAI** switches back. The timeline distinguishes model replies, local file changes and command results. Expand **预算与估价** for per-call estimates and token limits. A zero estimate does not mean free usage. An enabled token guard stops on missing or zero output counts.
 
-[Download the real run](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.6.0/three-models.html) · [Repository copy](examples/three-models.html). Gemini proposed a change and Claude challenged an unverified testing claim via STA1N. OpenAI GPT-4.1 mini proposed the exact replacement. The host applied it and ran seven assertions before GPT-4o mini reviewed it. Replies are unedited and can contain errors. Each call counts as one unit here. The gateway shortened the Gemini ID and reported zero output tokens for Claude. Neither billing nor backend identity can be verified from this transcript.
+[Download the real run](https://github.com/ljp20260803-web/RelayProof/releases/download/v0.7.0/three-models.html) · [Repository copy](examples/three-models.html). Gemini proposed a change and Claude challenged an unverified testing claim via STA1N. OpenAI GPT-4.1 mini proposed the exact replacement. The host applied it and ran seven assertions before GPT-4o mini reviewed it. Replies are unedited and can contain errors. Each call counts as one unit here. The gateway shortened the Gemini ID and reported zero output tokens for Claude. Neither billing nor backend identity can be verified from this transcript.
 
 The desktop accepts an optional encrypted `RelayProof.rpk` beside the executable. Three existing credentials take precedence. Otherwise a separate unlock code loads the profile for this session. Keep these files and codes private and separate from each other.
 
@@ -38,8 +44,8 @@ The desktop accepts an optional encrypted `RelayProof.rpk` beside the executable
 
 1. Double-click the Windows executable or start the extracted Linux executable. Try **离线体验** for a scripted run which edits and checks a temporary JSON file. It needs no account or external tools.
 2. Use **API 连接** to select a provider and enter your key locally. The default OpenAI connection calls the [Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create) with `store: false`. Usage can be billed separately from ChatGPT. Check model availability and estimates before starting.
-3. Choose a folder and one or more regular UTF-8 files. The total limit is 48,000 bytes. All selected files are shared with the chosen providers and eligible for editing. The executor can propose up to 16 exact replacements. RelayProof validates every edit before writing. Only selected content is compared unless you enable additional Git checks.
-4. The default **内置语法检查** parses Python, JSON and TOML. It does not exercise program behavior. To run functional tests, replace it with your own verification command. The command runs without a shell, outside any Codex sandbox, and uses your local permissions. Use trusted tools and disposable projects without secrets. See **公开发言与执行结果** to inspect what each role returned.
+3. Choose a folder. Explicit file selection is required in 0.6.0 and optional in 0.7.0. Manually selected UTF-8 files are shared in full, up to 48,000 bytes total. Each executor can propose up to 16 exact replacements. RelayProof validates every edit before writing.
+4. The built-in check parses Python, JSON and TOML. In 0.7.0 other formats get a nonempty text check only. To run functional tests, replace it with your own trusted verification command. See **公开发言与执行结果** to inspect what each role returned.
 
 The desktop defaults to session-only keys. Optional storage uses per-user Windows DPAPI or Linux Secret Service via `secret-tool`. On Linux install your distribution's libsecret tools and unlock a keyring for persistence, then use **读取已保存**. If unavailable, use session-only mode. Provider keys can also be supplied through environment variables. No keys ship with these builds.
 

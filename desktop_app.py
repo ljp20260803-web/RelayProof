@@ -19,6 +19,11 @@ def smoke():
         os.environ.update(PATH="", LOCALAPPDATA=tmp, XDG_STATE_HOME=tmp)
         root = tk.Tk()
         app = Desktop(root)
+        assert app.permission.get() == "请求批准" and app.read_limit.get() == "2"
+        app.permission.set("完全访问权限")
+        app.project.set(tmp)
+        assert app.permission.get() == "请求批准"
+        app.read_limit.set("0")
         app.preset(True)
         assert [s.get() for s, _, _ in app.rows.values()] == ["STA1N"] * 2 + ["OpenAI API"] * 2
         assert "gemini" in app.rows["Plan"][1].get() and "claude" in app.rows["Refine"][1].get()
