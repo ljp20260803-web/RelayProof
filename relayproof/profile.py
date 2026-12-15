@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .exchange import ENDPOINTS
 from .report import public
+from .sessions import SessionEntry, clean_user_text, extract_handoff, session_index  # noqa: F401
 from .workflow import Halt, child_env
 
 
@@ -50,7 +51,30 @@ def protect(value, decrypt=False):
         c.windll.kernel32.LocalFree(c.c_void_p(out.ptr))
 
 
-def store_key(provider, value=None):
+def _secret_service(provider, value):
+    """Use the bundled D-Bus client on Linux desktops without secret-tool."""
+    from contextlib import closing
+
+    try:
+        import secretstorage
+
+        attrs = {"application": "relayproof", "provider": provider}
+        with closing(secretstorage.dbus_init()) as bus:
+            if value is None:
+                item = next(secretstorage.search_items(bus, attrs), None)
+                return item.get_secret().decode() if item else ""
+            if value:
+                collection = secretstorage.get_default_collection(bus)
+                collection.create_item("RelayProof " + provider, attrs, value.encode(), replace=True)
+            else:
+                for item in secretstorage.search_items(bus, attrs):
+                    item.delete()
+            return ""
+    except Exception:
+        raise Halt("无法使用系统密钥库，请检查桌面密钥环是否已启动并解锁") from None
+
+
+def store_key(provider, value=None, *, timeout=30):
     """None reads, empty string forgets, other values save with OS protection."""
     if provider not in ENDPOINTS:
         raise Halt("Unknown provider")
@@ -65,14 +89,16 @@ def store_key(provider, value=None):
         return ""
     tool = shutil.which("secret-tool", path="/usr/bin:/bin")
     if not tool:
-        raise Halt("此系统没有 secret-tool，请选择仅本次使用")
+        return _secret_service(provider, value)
     args = ["lookup"] if value is None else (["store", "--label=RelayProof " + provider]
                                               if value else ["clear"])
     env = child_env()
     if getattr(sys, "frozen", False):
         env["LD_LIBRARY_PATH"] = env.get("LD_LIBRARY_PATH_ORIG", "")
     result = subprocess.run([tool, *args, "application", "relayproof", "provider", provider],
-                            input=value or "", text=True, env=env, capture_output=True, timeout=30)
+                            input=value or "", text=True, env=env, capture_output=True, timeout=timeout)
+    if value is None and result.returncode == 1 and not result.stderr.strip():
+        return ""
     if result.returncode:
         raise Halt("请先解锁系统密钥环，或选择仅本次使用")
     return result.stdout.strip() if value is None else ""
@@ -84,17 +110,41 @@ def activate(provider, value):
     os.environ[ENDPOINTS[provider][1]] = value
 
 
+def restore_saved_keys():
+    """Load saved desktop credentials without replacing explicit session settings."""
+    failed = []
+    for provider, (_, variable) in ENDPOINTS.items():
+        if os.getenv(variable):
+            continue
+        try:
+            value = store_key(provider, timeout=1.5)
+            if value:
+                activate(provider, value)
+        except (OSError, ValueError, Halt, subprocess.SubprocessError):
+            failed.append(provider)
+    return failed
+
+
 def history_dir():
     folder = home() / "runs"
     folder.mkdir(mode=0o700, exist_ok=True)
     return folder
 
 
-def remember(report, root):
+def remember(report, root, dialogue=None):
     handoffs = {key: step["notes"][0][:1800] for key, step in report.steps.items()
-                if key != "Verify" and step["notes"]}
+                if not key.startswith("Verify") and step["notes"]}
     data = {"project": str(root), "task": public(report.task)[:1500],
             "status": report.status, "handoffs": handoffs}
+    if dialogue:
+        tail, room = [], 400000
+        for role, body in reversed(dialogue[-1000:]):
+            if room <= 0:
+                break
+            text = public(body)[-room:]
+            tail.append([role, text])
+            room -= len(text)
+        data["dialogue"] = tail[::-1]
     write_private(report.path.with_name("summary.json"),
                   json.dumps(data, ensure_ascii=False).encode())
 
@@ -114,9 +164,10 @@ def previous(root):
 
 def open_bundle(data, code):
     """Decrypt a portable profile. Never accept URLs or executable configuration."""
-    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-    from cryptography.exceptions import InvalidTag
     import base64
+
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     try:
         if not data.startswith(b"RP01") or not 32 < len(data) <= 16384:
             raise ValueError
@@ -140,54 +191,10 @@ def open_bundle(data, code):
 
 def task_index():
     """Local labels and directories only, never open a chat transcript."""
-    import sqlite3
-    from contextlib import closing
-
-    entries = []
-    base = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
-    labels = {}
-    try:
-        with (base / "session_index.jsonl").open(encoding="utf8", errors="replace") as stream:
-            for line in stream:
-                try:
-                    item = json.loads(line)
-                    if isinstance(item["thread_name"], str) and item["thread_name"].strip():
-                        labels[item["id"]] = item["thread_name"].strip()[:200]
-                except (ValueError, KeyError, TypeError):
-                    continue
-    except OSError:
-        pass
-    databases = [p for p in base.glob("state_*.sqlite") if p.stem[6:].isdigit()]
-    for db in sorted(databases, key=lambda p: int(p.stem[6:]), reverse=True):
-        if not db.stem[6:].isdigit():
-            continue
-        try:
-            with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, timeout=.3)) as conn:
-                cols = {row[1] for row in conn.execute("PRAGMA table_info(threads)")}
-                alt = "name" if "name" in cols else "NULL"
-                sql = f"SELECT id, {alt}, title, cwd, updated_at, archived FROM threads ORDER BY updated_at DESC"
-                for key, name, title, folder, when, archived in conn.execute(sql):
-                    indexed = labels.pop(key, None)
-                    names = [t.strip()[:200] for t in (name, indexed, title) if isinstance(t, str) and t.strip()]
-                    if not names:
-                        continue
-                    folder = (folder or "").removeprefix("\\\\?\\")
-                    source = "Codex · 已归档" if archived else "Codex"
-                    aliases = "  ".join(dict.fromkeys(t for t in names[1:] if t != names[0]))
-                    entries.append((int(when), source, names[0], folder, aliases))
-            break
-        except (sqlite3.Error, ValueError, OSError, TypeError):
-            continue
-    entries.extend((0, "Codex", title, "", "") for title in labels.values())
-    for file in history_dir().glob("*/summary.json"):
-        try:
-            data = json.loads(file.read_text("utf8"))
-            title, folder = data["task"], data["project"]
-            if isinstance(title, str) and isinstance(folder, str):
-                entries.append((int(file.stat().st_mtime), "RelayProof", title.strip()[:200], folder, ""))
-        except (ValueError, KeyError, OSError, TypeError):
-            continue
-    return sorted(entries, reverse=True)
+    return [
+        (e.updated_at, e.source, e.title, e.folder, e.aliases)
+        for e in session_index() if e.kind != "antigravity"
+    ]
 
 
 def save_team(team):

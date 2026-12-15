@@ -25,6 +25,8 @@ class Budget:
     tokens: int = 0
     calls: int = 0
     skipped: int = 0
+    extra_calls: int = 0
+
     extra: int = 0
     extra_limit: int = 0
 
@@ -71,6 +73,15 @@ class Budget:
         self.calls += 1
         self.spent += self.rates[role]
 
+    def reserve_context(self, slot):
+        """Charge an extra context round before sending its request."""
+        if self.spent + self.rates[slot] > self.cap:
+            raise Halt("追加读取会超过本次费用上限")
+        if self.limit and self.tokens >= self.limit:
+            raise Halt("已达到 Token 上限")
+        self.spent += self.rates[slot]
+        self.extra_calls += 1
+
     def record(self, usage):
         if not isinstance(usage, dict):
             usage = {}
@@ -86,4 +97,4 @@ class Budget:
 
     def label(self):
         return (f"{self.spent:f} / {self.cap:f}  ·  "
-                f"{self.calls+self.extra}/{len(self.rates)+self.extra_limit}")
+                f"{self.calls+self.extra+self.extra_calls}/{len(self.rates)+self.extra_limit+self.extra_calls}")
