@@ -3,13 +3,11 @@ import difflib
 import json
 import os
 import queue
-import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 import tkinter as tk
-import urllib.request
 import webbrowser
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
@@ -18,13 +16,14 @@ from tkinter.scrolledtext import ScrolledText
 from .profile import activate, store_key, history_dir, previous, remember, task_index, saved_team, save_team
 from .budget import Budget
 from .planning import MODES, Planning, round_count
+from .exchange import ENDPOINTS, Exchange, route
+from .catalogs import catalog
 from . import permissions as access
-from .exchange import ENDPOINTS, Exchange, NoRedirect, route
 from .report import Report, ZH, role_name, stage, positions, public
-from .workflow import Halt, PROMPTS, child_env, run
+from .workflow import Halt, PROMPTS, run
 
-PROVIDERS = {"OpenAI API": "openai", "Codex": "codex", "STA1N": "sta1n", "阿里云": "aliyun", "Gemini": "gemini",
-             "Claude": "claude", "DeepSeek": "deepseek"}
+PROVIDERS = {"OpenAI API": "openai", "STA1N": "sta1n", "阿里云": "aliyun",
+             "DeepSeek": "deepseek"}
 INK, NAVY, MUTED, GREEN = "#132a46", "#10243d", "#51647c", "#087963"
 BG, WHITE = "#edf2f8", "#ffffff"
 
@@ -37,35 +36,6 @@ TEAM = {
 }
 
 
-def catalog(provider):
-    if provider == "codex":
-        with tempfile.TemporaryDirectory() as tmp:
-            data = subprocess.run(["codex", "debug", "models"], capture_output=True,
-                                  env=child_env(), cwd=tmp, timeout=20, check=True)
-        rows = json.loads(data.stdout)["models"]
-        names = [r["slug"] for r in rows if r.get("visibility") == "list"]
-    else:
-        base, key = ENDPOINTS[provider]
-        headers = {}
-        if provider == "sta1n":
-            url, field = "https://sta1n.ai/api/pricing", "model_name"
-        else:
-            if not os.getenv(key):
-                raise Halt(f"请先设置 {key} 再读取目录")
-            url, field = base + "models", "id"
-            headers = {"Authorization": "Bearer " + os.environ[key]}
-            if provider == "claude":
-                headers = {"x-api-key": os.environ[key], "anthropic-version": "2023-06-01"}
-        request = urllib.request.Request(url, headers=headers)
-        with urllib.request.build_opener(NoRedirect).open(request, timeout=15) as res:
-            names = [r[field] for r in json.loads(res.read(4_000_000))["data"]]
-    names = list(dict.fromkeys(n for n in names if isinstance(n, str)
-                               and n.isprintable() and 0 < len(n) <= 256))
-    if not names:
-        raise Halt("目录为空，请手动输入可用模型 ID")
-    return names
-
-
 def validate(models, verify, prices, cap, tokens):
     if not isinstance(verify, list) or not verify or not all(isinstance(x, str) and x for x in verify):
         raise Halt("验证命令必须是非空 JSON 字符串数组")
@@ -76,10 +46,9 @@ def validate(models, verify, prices, cap, tokens):
         provider, name = route(model)
         if not name.strip() or name.startswith("-"):
             raise Halt("请为四个角色选择有效模型")
-        if provider == "codex":
-            if not shutil.which("codex"):
-                raise Halt("找不到 Codex CLI")
-        elif not os.getenv(ENDPOINTS[provider][1]):
+        if provider not in ENDPOINTS:
+            raise Halt("请在桌面端选择可用的 API 平台")
+        if not os.getenv(ENDPOINTS[provider][1]):
             raise Halt("请先设置 " + ENDPOINTS[provider][1])
     return plan
 
@@ -87,7 +56,7 @@ def validate(models, verify, prices, cap, tokens):
 class Desktop:
     def __init__(self, root):
         self.root = root
-        root.title("RelayProof 0.7.0   /   多模型协作")
+        root.title("RelayProof 1.0.0   /   多模型协作")
         root.geometry(f"{min(1180, root.winfo_screenwidth()-40)}x{min(810, root.winfo_screenheight()-90)}")
         root.minsize(960, 620)
         root.configure(bg=BG)
@@ -554,7 +523,7 @@ class Desktop:
             price.set("0" if self.cap.get() == "0" else "")
             self.browse[slot].configure(text="选模型")
         for provider in dict.fromkeys(PROVIDERS[s.get()] for s, _, _ in self.rows.values()):
-            if provider == "codex" or os.getenv(ENDPOINTS[provider][1]):
+            if os.getenv(ENDPOINTS[provider][1]):
                 self.load(provider)
         self.message.set("已恢复上次保存的模型组合")
         return True
@@ -758,7 +727,7 @@ class Desktop:
         key = PROVIDERS[source.get()]
         model.set("")
         self.browse[role].configure(text="选模型")
-        price.set("0" if key == "codex" or self.cap.get() == "0" else "")
+        price.set("0" if self.cap.get() == "0" else "")
         model.configure(values=[])
         if not price.get() and not self.limits.winfo_manager():
             self.toggle_budget()
@@ -798,8 +767,6 @@ class Desktop:
                 self.browse[slot].configure(text=f"选 · {len(names)}")
                 if slot != stage(slot):
                     continue
-                if not model.get() and names and provider == "codex":
-                    model.set(names[i % len(names)])
                 if not model.get() and provider == "openai":
                     ready = [n for n in defaults if n in names]
                     if ready:
@@ -843,8 +810,7 @@ class Desktop:
                         verify = [x.strip('"') for x in verify]
                 budget = validate(models, verify, [self.rows[k][2].get() for k in planning.origins.values()],
                                   self.cap.get(), self.tokens.get())
-                if budget.cap and any(budget.rates[k] == 0 and route(v)[0] != "codex"
-                                      for k, v in models.items()):
+                if budget.cap and any(not rate for rate in budget.rates.values()):
                     raise Halt("已设置费用上限，请展开预算并为每个 API 角色填写正数估价")
                 budget.allow_reads(int(self.read_limit.get()))
             folder = Path(tempfile.mkdtemp(prefix="relayproof-", dir=history_dir() if not sample and keep else None)).resolve()
@@ -1123,6 +1089,14 @@ class Desktop:
 
 
 def launch():
+    if os.getenv("RELAYPROOF_UI", "").lower() != "tk":
+        try:
+            from .desktop_qt import launch_qt
+        except ImportError as exc:
+            if not (exc.name or "").startswith("PyQt5"):
+                raise
+        else:
+            return launch_qt()
     root = tk.Tk()
     Desktop(root)
     root.mainloop()

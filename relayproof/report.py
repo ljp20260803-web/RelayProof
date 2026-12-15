@@ -40,6 +40,9 @@ class Report:
     def __init__(self, path: Path, task: str, demo=False, zh=False):
         self.path, self.task, self.zh = path, public(task), zh
         self.mode = self.tr("Offline demo · scripted roles", "离线演示 · 预设发言") if demo else "Codex CLI"
+        self.file_stats = {}
+        self.source_title = self.original_goal = ""
+        self.direct = False
         self.steps = {}
         self.models = {r: "scripted" for r in ROLES} if demo else {}
         self.models["Verify"] = "Local"
@@ -52,6 +55,7 @@ class Report:
         self.skipped = set()
         self.access = []
         self.on_update = None
+        self.on_delta = None
         print(f"RelayProof  /  {self.task}", flush=True)
 
     def tr(self, en, zh=None):
@@ -103,6 +107,8 @@ class Report:
 
     def finish(self, ok, message):
         self.status = "PASS" if ok else "Stopped"
+        if self.direct and self.current and not ok:
+            self.steps[self.current]["stopped"] = True
         self.message = public(message)
         print(f"\n{self.status}  /  {self.message}", flush=True)
         self.save()
@@ -126,13 +132,15 @@ class Report:
         steps, cards = [], []
         counts = [s["tokens"] for s in self.steps.values() if s["tokens"]]
         tokens = f"{sum(sum(pair) for pair in counts):,}" if counts else "—"
-        slots = positions(self.models)
+        slots = list(self.steps) if self.direct else positions(self.models)
         for index, role in enumerate(slots, 1):
             model = self.models.get(role, "—")
             label = tr(role, role_name(role))
             data = self.steps.get(role)
             state = (self.status if role == self.current else "Done") if data else (
                 "Waiting" if active and role not in self.skipped else "Skipped")
+            if data and data.get("stopped"):
+                state = "Stopped"
             style = state.lower()
             link = f'href="#{role}"' if data else 'aria-disabled="true"'
             steps.append(f'<a {link} class="{style}"><i>{index:02}</i><span>{label}'
@@ -149,9 +157,13 @@ class Report:
                 meta.append(f"↑ {a:,}  ↓ {b:,} tokens")
                 if b == 0:
                     meta.append(tr("Zero reported output · usage uncertain", "接口报告零输出 · 用量可能不完整"))
+            if data.get("effort", "default") != "default":
+                meta.append(tr("Reasoning", "推理强度") + " · " + esc(data["effort"]))
+            if data.get("question"):
+                meta.append(tr("Request", "本轮要求") + " · " + esc(data["question"]))
             notes = ""
             for i, note in enumerate(data["notes"]):
-                if role == "Verify":
+                if stage(role) == "Verify":
                     origin, kind = tr("Local verification", "本地实测"), "verified"
                 elif stage(role) == "Execute" and i > 0:
                     origin, kind = tr("File change", "文件改动"), "change"
@@ -160,7 +172,7 @@ class Report:
                 notes += f'<pre><small class="{kind}">{origin}</small>{esc(note)}</pre>'
             if not notes:
                 text = tr("Waiting for a public reply…", "正在等待公开回复…")
-                if role == "Verify":
+                if stage(role) == "Verify":
                     text = tr("Running the local check…", "正在运行本地检查…")
                 notes = f'<p>{text}</p>'
             elapsed = f'{data["elapsed"]:.1f}s' if state != "Running" else "•••"
@@ -168,7 +180,7 @@ class Report:
                          f'<code>{esc(tr(model))}</code><time>{elapsed}</time>'
                          f'<em>{tr(state)}</em></header><small>{"　·　".join(meta)}</small>{notes}</article>')
         message = self.message
-        if self.status == "PASS":
+        if self.status == "PASS" and not self.direct:
             message = tr(message, "改动通过本地验证，检查者已给出通过依据")
         elif active:
             message = tr("Updates every 3s", "每 3 秒自动更新")
@@ -185,7 +197,7 @@ class Report:
 <nav><strong><u>↗</u> RelayProof</strong><small>{esc(self.mode)}</small>
 <span class="{tone}"><em>{tr(self.status)}</em></span></nav>
 <main><aside><h2>{tr("Run stages", "协作流程")}</h2>{''.join(steps)}
-<div class="totals"><small>{tr("Reported tokens", "已报告的 Token 用量")} · {len(counts)}/{len(slots)-1}</small>
+<div class="totals"><small>{tr("Reported tokens", "已报告的 Token 用量")} · {len(counts)}/{sum(stage(k) != "Verify" for k in slots)}</small>
 <strong>{tokens}</strong>{cost}<small>{tr("Requested model IDs shown. Local report only.", "显示请求的模型 ID · 报告仅保存在本地")}</small></div></aside>
 <section><h2>{tr("Task", "本次任务")}</h2><h1>{esc(self.task)}</h1>
 {''.join('<small>' + esc(text) + '</small>' for text in self.access)}
