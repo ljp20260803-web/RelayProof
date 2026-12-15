@@ -352,7 +352,18 @@ class DirectTests(LocalCase):
             approve.assert_called_once()
             self.assertIn("1", path.read_text())
             self.assertFalse(session.changes)
-        with patch("relayproof.exchange.chat", side_effect=replies(edit("1", "2"))):
+        # Model an ordinary non-executable file even on Windows, where X_OK may be true.
+        access = os.access
+
+        def permissions(path, mode, **kwargs):
+            if mode == os.X_OK and Path(path) == self.path:
+                return False
+            return access(path, mode, **kwargs)
+
+        with (
+            patch("relayproof.project.os.access", side_effect=permissions),
+            patch("relayproof.exchange.chat", side_effect=replies(edit("1", "2"))),
+        ):
             session.turn("普通修改")
         self.assertIn("2", self.path.read_text())
         approve.assert_called_once()
