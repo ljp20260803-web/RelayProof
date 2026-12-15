@@ -79,11 +79,45 @@ class ProjectTests(unittest.TestCase):
             self.assertTrue(risk_reasons(self.root, {name: "1"}, {name: "2"}))
         self.assertTrue(risk_reasons(self.root, {"a": "1"}, {"a": "1\n" * 302}))
         self.assertTrue(risk_reasons(self.root, {str(i): "0" for i in range(6)}, {str(i): "1" for i in range(6)}))
-        # Windows may grant X_OK to any existing file. Keep the conservative prompt.
-        expected = ["可执行脚本"] if os.access(self.file, os.X_OK) else []
-        self.assertEqual(risk_reasons(self.root, {"a.py": "1"}, {"a.py": "2"}), expected)
-        with patch("relayproof.project.os.access", return_value=False):
-            self.assertFalse(risk_reasons(self.root, {"a.py": "1"}, {"a.py": "2"}))
+
+    def test_windows_ordinary_edits_ignore_x_ok(self):
+        with (patch("relayproof.project.WINDOWS", True),
+              patch.dict(os.environ, {"PATHEXT": ".EXE;.Cmd;.JS;"}),
+              patch("relayproof.project.os.access", return_value=True) as probe):
+            for name in ("notes.txt", "README.md", "a.py", "data.json", "style.css", "无后缀"):
+                with self.subTest(name=name):
+                    self.assertEqual(risk_reasons(self.root, {name: "a"}, {name: "b"}), [])
+            probe.assert_not_called()
+
+    def test_windows_script_and_build_prompts(self):
+        with patch("relayproof.project.WINDOWS", True), patch.dict(os.environ, {"PATHEXT": ".EXE; .Custom ;"}):
+            for name in ("x.CMD", "x.pS1", "x.psm1", "x.sh", "x.bat", "x.Js", "x.vbs", "x.exe", "x.custom"):
+                with self.subTest(name=name):
+                    self.assertIn("可执行脚本", risk_reasons(self.root, {name: "a"}, {name: "b"}))
+            for old, new in [("a", "#!/bin/sh\nb"), ("\ufeff#!/usr/bin/python", "b")]:
+                self.assertIn("可执行脚本", risk_reasons(self.root, {"tool": old}, {"tool": new}))
+            for name in (".GitHub/workflows/check.yml", "package.json", "requirements.txt"):
+                self.assertIn("依赖或构建配置", risk_reasons(self.root, {name: "a"}, {name: "b"}))
+
+    def test_posix_still_uses_execute_permission(self):
+        with patch("relayproof.project.WINDOWS", False), patch("relayproof.project.os.access") as probe:
+            for enabled in (False, True):
+                probe.return_value = enabled
+                reasons = risk_reasons(self.root, {"tool": "a"}, {"tool": "b"})
+                self.assertEqual("可执行脚本" in reasons, enabled)
+                probe.assert_called_with(self.root / "tool", os.X_OK)
+
+    def test_windows_auto_write_and_reject_script(self):
+        with patch("relayproof.project.WINDOWS", True), patch.dict(os.environ, {"PATHEXT": ".CMD;.EXE"}):
+            for name, risky in [("notes.txt", False), ("run.cmd", True)]:
+                target = self.root / name
+                target.write_bytes(b"old")
+                approve = Mock(return_value=False)
+                p = Project(self.root, access="auto", approve=approve)
+                result = self.run_exchange(p, {"file": name, "old": "old", "new": "new"})
+                self.assertEqual(result, int(risky), self.report.message)
+                self.assertEqual(approve.call_count, int(risky))
+                self.assertEqual(target.read_bytes(), b"old" if risky else b"new")
 
     def run_exchange(self, scope, edit, read=False):
         self.report = Report(self.base / "report.html", "change")
@@ -110,20 +144,17 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(self.file.read_text(), "x = 1\n")
         self.assertNotIn("Verify", self.report.steps)
 
+    @patch.dict(os.environ, {"PATHEXT": ".COM;.EXE;.BAT;.CMD;.JS"})
     def test_read_more(self):
         (self.root / "large").write_text("z" * 100)
-        executable = os.access(self.file, os.X_OK)
-        approve = Mock(return_value=executable)
+        approve = Mock(return_value=False)
         project = Project(self.root, limit=30, access="auto", approve=approve)
         self.assertEqual(self.run_exchange(project, self.edit, True), 0, self.report.message)
         self.assertEqual(self.packets[0]["files"], {})
         self.assertEqual(self.packets[1]["files"], {"a.py": "x = 1\n"})
         self.assertEqual(self.budget.tokens, 40)
         self.assertEqual(self.file.read_text(), "x = 2\n")
-        if executable:
-            approve.assert_called_once()
-        else:
-            approve.assert_not_called()
+        approve.assert_not_called()
 
     def test_risky_write_requires_approval(self):
         config = self.root / "pyproject.toml"

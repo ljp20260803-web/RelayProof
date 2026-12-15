@@ -48,6 +48,7 @@ class LocalCase(unittest.TestCase):
             os.environ,
             {
                 "ANTIGRAVITY_HOME": str(self.ag),
+                "PATHEXT": ".COM;.EXE;.BAT;.CMD;.JS",
                 "CODEX_HOME": str(self.codex),
                 "XDG_STATE_HOME": tmp.name,
                 "LOCALAPPDATA": tmp.name,
@@ -352,18 +353,7 @@ class DirectTests(LocalCase):
             approve.assert_called_once()
             self.assertIn("1", path.read_text())
             self.assertFalse(session.changes)
-        # Model an ordinary non-executable file even on Windows, where X_OK may be true.
-        access = os.access
-
-        def permissions(path, mode, **kwargs):
-            if mode == os.X_OK and Path(path) == self.path:
-                return False
-            return access(path, mode, **kwargs)
-
-        with (
-            patch("relayproof.project.os.access", side_effect=permissions),
-            patch("relayproof.exchange.chat", side_effect=replies(edit("1", "2"))),
-        ):
+        with patch("relayproof.exchange.chat", side_effect=replies(edit("1", "2"))):
             session.turn("普通修改")
         self.assertIn("2", self.path.read_text())
         approve.assert_called_once()
@@ -457,7 +447,7 @@ class DirectTests(LocalCase):
 
 try:
     from PyQt5.QtCore import Qt
-    from PyQt5.QtTest import QTest
+    from PyQt5.QtTest import QSignalSpy, QTest
     from PyQt5.QtWidgets import (
         QApplication,
         QListWidget,
@@ -546,6 +536,7 @@ class DirectDesktop(LocalCase):
         from relayproof import ui_dialogs, ui_sessions
 
         missing = replace(self.entry, folder="", ref="missing")
+        indexed = QSignalSpy(self.window.indexed)
         known = replace(self.entry, source="Codex", kind="codex", ref="other")
         self.window.memory = "之前的内容"
         self.window.task.setPlainText("旧标题")
@@ -568,6 +559,7 @@ class DirectDesktop(LocalCase):
             ui_dialogs.tasks(self.window)
         read.assert_not_called()
         self.assertEqual(self.window.root, self.root)
+        self.assertTrue(len(indexed) or indexed.wait(5000), "Project indexing did not finish")
         self.assertFalse(self.window.task.toPlainText())
         self.assertFalse(self.window.memory)
 
@@ -637,10 +629,12 @@ class DirectDesktop(LocalCase):
 
     def test_missing_project_can_be_attached_without_losing_handoff(self):
         window = self.window
+        indexed = QSignalSpy(window.indexed)
         window.handoff, window.memory = self.entry, "原始上下文"
         with patch("relayproof.desktop_qt.QFileDialog.getExistingDirectory", return_value=str(self.root)):
             window.pick_root()
         self.assertEqual(window.memory, "原始上下文")
+        self.assertTrue(len(indexed) or indexed.wait(5000), "Project indexing did not finish")
         window.select_root(None)
         self.assertFalse(window.memory)
 
