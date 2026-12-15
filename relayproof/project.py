@@ -33,6 +33,11 @@ CONFIG = (
     "npm-shrinkwrap.json",
 )
 ACCESS = {"ask": "请求批准", "auto": "自动批准 · 拦截风险", "full": "完全访问"}
+WINDOWS = os.name == "nt"
+WINDOWS_EXECUTABLES = frozenset(
+    ".exe .com .cmd .bat .scr .msi .msp .cpl .msc .hta .lnk .reg .ps1 .psm1 .psd1 "
+    ".vbs .vbe .js .jse .wsf .wsh .sh .bash .zsh .fish .ksh".split()
+)
 
 
 def allowed(name: str, excludes=()) -> bool:
@@ -149,6 +154,22 @@ def index_project(root: Path, excludes=()) -> dict[str, Entry]:
     return result
 
 
+def executable_change(root: Path, name: str, old: str, new: str) -> bool:
+    if not WINDOWS:
+        return Path(name).suffix.lower() in (".sh", ".bat", ".ps1") or os.access(root / name, os.X_OK)
+
+    # Windows X_OK is an existence check. Check launchable types and both sides
+    # of the edit so adding or removing an interpreter line still needs approval.
+    filename = Path(name).name.rstrip(" .").casefold()
+    suffix = Path(filename).suffix
+    if suffix in WINDOWS_EXECUTABLES or any(s.lstrip("\ufeff").startswith("#!") for s in (old, new)):
+        return True
+    return any(
+        filename.endswith(ext) for raw in os.environ.get("PATHEXT", "").split(";")
+        if (ext := raw.strip().casefold()).startswith(".") and len(ext) > 1
+    )
+
+
 def risk_reasons(root: Path, before: dict, after: dict) -> list[str]:
     names = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
     reasons = []
@@ -157,11 +178,12 @@ def risk_reasons(root: Path, before: dict, after: dict) -> list[str]:
     if after.keys() - before.keys():
         reasons.append("新建文件")
     if any(
-        ".github" in Path(n).parts or any(fnmatch.fnmatchcase(Path(n).name.lower(), pat) for pat in CONFIG)
+        ".github" in Path(n.casefold() if WINDOWS else n).parts
+        or any(fnmatch.fnmatchcase(Path(n).name.lower(), pat) for pat in CONFIG)
         for n in names
     ):
         reasons.append("依赖或构建配置")
-    if any(Path(n).suffix.lower() in (".sh", ".bat", ".ps1") or os.access(root / n, os.X_OK) for n in names):
+    if any(executable_change(root, n, before.get(n, ""), after.get(n, "")) for n in names):
         reasons.append("可执行脚本")
     if len(names) > 5:
         reasons.append("改动超过 5 个文件")

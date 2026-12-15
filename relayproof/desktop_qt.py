@@ -76,7 +76,7 @@ class Window(QMainWindow):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("RelayProof 1.0.0  ·  多模型协作")
+        self.setWindowTitle("RelayProof 1.0.1  ·  多模型协作")
         self.resize(1280, 820)
         self.setMinimumSize(1040, 680)
         self.dark = (home() / "dark").is_file()
@@ -794,7 +794,7 @@ class Window(QMainWindow):
         self.chain.setVisible(not self.single)
         self.main_card.setVisible(self.single)
         self.hero.setText("接下来想做什么？" if self.single else "你希望多模型团队完成什么？")
-        self.setWindowTitle("RelayProof 1.0.0  ·  " + ("单模型接着干" if self.single else "多模型协作"))
+        self.setWindowTitle("RelayProof 1.0.1  ·  " + ("单模型接着干" if self.single else "多模型协作"))
         self.start_btn.setText("开始执行   →" if self.single else "开始协作   →")
         for index, btn in enumerate(self.mode_buttons):
             btn.setChecked(index == self.single)

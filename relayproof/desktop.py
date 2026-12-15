@@ -56,7 +56,7 @@ def validate(models, verify, prices, cap, tokens):
 class Desktop:
     def __init__(self, root):
         self.root = root
-        root.title("RelayProof 1.0.0   /   多模型协作")
+        root.title("RelayProof 1.0.1   /   多模型协作")
         root.geometry(f"{min(1180, root.winfo_screenwidth()-40)}x{min(810, root.winfo_screenheight()-90)}")
         root.minsize(960, 620)
         root.configure(bg=BG)
